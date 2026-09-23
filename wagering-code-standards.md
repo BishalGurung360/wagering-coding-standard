@@ -1,7 +1,9 @@
 ---
 title: Wagering Platform — Review Standards
-status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23)
-authority: Bishal's senior reviewer. These rules come from human review, not from a tool.
+status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
+  2026-09-24)
+authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005)
+  — his own standards for his codebase. These rules come from human review, not from a tool.
 sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
   there is only ever one copy. If a second copy appears (an older one was recreated by hand at
   C:\Users\samir\.claude\docs\wagering-code-standards.md), delete it and clone this instead —
@@ -190,4 +192,36 @@ English" and that instances carry the full class name — this extends it to say
 and to cover class and method names too.
 **Status:** CONFIRMED by Bishal, 2026-09-23.
 
+### R005 — Never reuse a house word for a different job
+**Rule:** Before reusing a word this codebase already uses (`prune`, `resolve`, `derive`, `upsert`,
+`sync`, `settle`, `close`), check what it means everywhere else. If your use means something
+different, pick another word — even a longer one. Grep the word first; if the existing uses share a
+meaning and yours does not, that is the tell.
+**Why:** R004 protects house vocabulary, and rightly — matching the surrounding file beats inventing
+synonyms. But that protection assumes the word still means the same thing. A house word used for a
+second job is worse than a merely clever name: a clever name makes the reader stop and look, while a
+familiar one makes them assume they already know, and read on being wrong. The team reads these words
+every day, which is exactly what makes a mismatched one dangerous.
+**Wrong / Right:**
+```php
+// Wrong — `prune` means "delete old rows on a time cutoff" in 104 other places
+// (catalog:search:prune, pruneNotSyncedSince, prune_after_minutes). This drops map
+// entries that record nothing, whatever their age. Same word, different job.
+private static function prune(array $info): array
+
+// Right — says what it removes, and cannot be mistaken for the time-based cleanup
+private static function removeMarketsWithNoState(array $info): array
+```
+**Scope:** Names you are writing or editing. Does NOT trigger a project-wide audit of existing house
+words — and does NOT mean avoiding a house word whose meaning genuinely matches: `UpsertRunnerAction`
+upserts, and should keep the name. The rule fires only on the mismatch. When two meanings are both
+legitimate and both established, say so in the docblock rather than renaming half the codebase.
+**Source:** Bishal, session walk 2026-09-24, on `SportMarketInfo::prune`. He asked for the rename
+believing R004 covered it; R004's scope clause actually protects house words, so the rename needed
+this separate reason. He confirmed it as a rule the same session.
+**Conflicts with:** nothing, but it **narrows R004's scope clause** — "established repo vocabulary
+stays" now holds only while the vocabulary means the same thing. Read the two together.
+**Status:** CONFIRMED by Bishal, 2026-09-24.
+
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
+
