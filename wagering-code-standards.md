@@ -1,0 +1,193 @@
+---
+title: Wagering Platform — Review Standards
+status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23)
+authority: Bishal's senior reviewer. These rules come from human review, not from a tool.
+sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
+  there is only ever one copy. If a second copy appears (an older one was recreated by hand at
+  C:\Users\samir\.claude\docs\wagering-code-standards.md), delete it and clone this instead —
+  divergence is what the repo exists to prevent. Deliberately NOT in techdevnepal/wagering-platform:
+  these are personal working notes about review feedback, not team documentation.
+---
+
+# Wagering Platform — Review Standards
+
+House rules that a **human reviewer** enforces on `techdevnepal/wagering-platform`.
+
+These are NOT the machine-enforced rules. Those live in the repo at
+`.claude/docs/explanation/coding-standards.md` and are gated by Pint / Rector / PHPStan /
+arch tests — if a gate is green, that rule is satisfied. **This file covers the things no
+gate catches**, which is exactly why the same issues keep coming back in review.
+
+**How to use this file:** read it before writing or editing PHP in this repo, and apply
+every rule below without being asked. When a rule here disagrees with the repo's own docs,
+say so out loud rather than silently picking one — several of these rules postdate the
+repo documentation and the docs need updating to match.
+
+---
+
+## Rules
+
+<!--
+Each rule follows this shape. Do not add a rule without a real source —
+no rule is inferred from "what a senior would probably say".
+
+### R00N — <short imperative name>
+**Rule:** the instruction, stated so it can be followed mechanically.
+**Why:** the reviewer's actual reasoning.
+**Wrong / Right:** minimal code showing both.
+**Scope:** where it applies, and where it does not.
+**Source:** PR #NNN comment, or session walk YYYY-MM-DD.
+**Conflicts with:** existing repo doc/pattern this contradicts, if any.
+-->
+
+### R001 — No invokable single-action controllers; group endpoints as controller methods
+**Rule:** A controller holds related endpoints as named methods. For a resource, that is the
+resource methods (`index`, `show`, `store`, `update`, `destroy`). Do **not** create a separate
+single-action `__invoke()` controller per operation. This applies to **all** controllers, not
+just CRUD ones — an endpoint that is not part of a CRUD set still belongs on the controller
+that owns its area, as a named method.
+**Why:** reviewer's words — *"Create a single controller instead of individual crud
+controller. one controller with resource methods."* One file per area keeps the surface
+readable instead of scattering it across a directory of near-identical classes.
+**Wrong / Right:**
+```php
+// Wrong — one class per operation
+final class ListCmsSettingDefinitionsController { public function __invoke(...) {} }
+final class ShowCmsSettingDefinitionController { public function __invoke(...) {} }
+final class UpdateCmsSettingDefinitionController { public function __invoke(...) {} }
+
+// Right — one controller, named methods
+final class CmsSettingDefinitionController
+{
+    public function index(...) {}
+    public function show(...) {}
+    public function update(...) {}
+}
+```
+**Scope:** Applies to every controller written or edited from now on — CRUD and non-CRUD
+alike. **Does NOT trigger a project-wide refactor.** The ~60 existing invokable controllers
+are left alone; they are converted only in files Bishal explicitly names. Do not open a
+sweeping migration, and do not flag existing invokable controllers in unrelated reviews.
+**Source:** PR comment on
+`app/Modules/Cms/Http/Controllers/Api/V1/Backoffice/ListCmsSettingDefinitionsController.php`.
+Scope confirmed by Bishal, session walk 2026-09-17.
+**Conflicts with:** the existing codebase — 60 of 125 controllers are invokable single-action,
+and they stay that way until named. The repo's `coding-standards.md` takes no position on
+controller shape.
+**Status:** CONFIRMED (rule + scope), 2026-09-17.
+
+### R002 — Keep derived/option data out of controllers; put it on the enum
+**Rule:** Building option lists, labels, or any data derived from an enum belongs on the
+enum class as a method. The controller calls it and returns.
+**Why:** reviewer's words — *"move this to enum class - do not bloat controller."*
+**Wrong / Right:**
+```php
+// Wrong — controller assembles the options
+public function cmsSettingTypes(): JsonResponse
+{
+    $options = [];
+    foreach (CmsSettingType::cases() as $case) {
+        $options[] = ['value' => $case->value, 'label' => $case->label()];
+    }
+    return ApiResponse::success($options);
+}
+
+// Right — enum owns it, controller is a plain call
+public function cmsSettingTypes(): JsonResponse
+{
+    return ApiResponse::success(CmsSettingType::formOptions());
+}
+```
+**Scope:** enum-derived data. Generalises to "controllers orchestrate, they do not build" —
+confirm how far Bishal wants it taken.
+**Source:** PR comment on `app/Core/Http/Controllers/Api/V1/FormOptionsController.php`;
+fixed in `cb12fd2b`.
+**Status:** CONFIRMED by the fix that landed.
+
+### R003 — No redundant code: a guard that cannot fire does not belong
+**Rule:** Do not leave a condition, filter or branch that cannot change the outcome. If the
+surrounding code already guarantees the thing, delete it — do not keep it "just in case" and do
+not paper over it with a comment.
+**Why:** Bishal's words — *"lets not keep redundant codes like this. This will only confuse other
+developers when they read my code."* A filter that never excludes anything reads as though the two
+cases genuinely mix, so the next reader infers a constraint that does not exist and writes code
+defending against it.
+**Wrong / Right:**
+```php
+// Wrong — the endpoint already resolves the event through whereHas('sportEvent'), so every
+// selection here is a sports one and the filter excludes nothing.
+return Selection::query()
+    ->where('event_id', $eventId)
+    ->whereNotNull('name')
+    ->get();
+
+// Right
+return Selection::query()
+    ->where('event_id', $eventId)
+    ->get();
+```
+**Scope:** Applies when the guarantee is real — an upstream guard, a DB constraint, or a caller
+set that is closed and checked. Verify before deleting: confirm every caller, and confirm with
+data where the claim is about data. A guard that is merely *usually* true is not redundant.
+**Source:** Bishal, session walk 2026-09-23, on `SelectionRepository::getEventMarketSelections`.
+NOT a senior-review rule — his own standard for his codebase.
+**Conflicts with:** nothing in the repo's `coding-standards.md`.
+**Status:** CONFIRMED by Bishal, 2026-09-23.
+
+### R004 — Names say exactly what the thing is, in simple words
+**Rule:** Every name — variable, class, method, function — must say exactly what it holds or
+does, using **common, everyday English words**. Two parts, both required:
+
+1. **Exact.** The name matches the thing. If a variable holds a `market_definition_id`, it is
+   `$marketDefinitionId`, not `$marketId`. Do not shorten a name to a nearby concept.
+2. **Simple.** Prefer the plain word over the clever one: `total` not `aggregate`, `create` not
+   `instantiate`, `stop` not `terminate`, `next` not `subsequent`, `leftover` not `residual`,
+   `use` not `utilise`, `start` not `commence`, `skip` not `omit`.
+
+**A long name is fine.** Length is never the problem. Being vague or using a hard word is.
+`$selectionsWithNoPriceCount` beats `$unpricedCardinality` every time.
+
+**Why:** Bishal's words — *"A variable name must reflect exactly what it holds. No issue with
+variable name being long, but it must be simple and clear."* And on vocabulary — *"your english
+vocabulary is really strong but ours is not. So a lot of the time you end up using words that are
+too complicated for us to understand."* The team reads this code every day and English is not
+their first language. A name they have to stop and translate costs more than a long name ever
+does. This is also the single thing the senior flags most often in review.
+
+**Wrong / Right:**
+```php
+// Wrong — shortened to a nearby concept; $marketId means market_key elsewhere in this codebase
+$marketId = (string) $selection->market_definition_id;
+
+// Right — exact
+$marketDefinitionId = (string) $selection->market_definition_id;
+
+// Wrong — clever words
+$aggregatedExposure = ...;
+final class TerminateStaleIngestionRunAction {}
+public function instantiateDefaultLimits(): void {}
+
+// Right — plain words, longer is fine
+$totalExposure = ...;
+final class StopStaleIngestionRunAction {}
+public function createDefaultLimits(): void {}
+
+// Wrong — short but vague
+$count = $bets->count();
+
+// Right — long but exact
+$openBetsCount = $bets->count();
+```
+**Scope:** Every new or edited name — variables, classes, methods, functions. **Does NOT trigger
+a project-wide rename.** Established repo vocabulary stays (`Resolve*Action`, `Derive*Action`,
+`Upsert*Action` are house words now); match the surrounding file rather than fighting it. The rule
+bites on names you are writing, not names you are reading. When a domain term is the clearest
+word — `dividend`, `scratching`, `barrier`, `punter` — use it; the glossary exists for those.
+**Source:** Bishal, session walk 2026-09-23, on
+`BuildSportEventMarketsAction`'s `$marketId`. He states the senior flags this constantly.
+**Conflicts with:** nothing. The repo's `coding-standards.md` says "naming reads like plain
+English" and that instances carry the full class name — this extends it to say *simple* English,
+and to cover class and method names too.
+**Status:** CONFIRMED by Bishal, 2026-09-23.
+
+<!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
