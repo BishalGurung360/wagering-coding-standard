@@ -1,6 +1,7 @@
-# Claude docs
+# Wagering coding standards
 
-Personal reference docs loaded by Claude Code on this machine, cloned to `~/.claude/docs`.
+Review standards for `techdevnepal/wagering-platform`, loaded by Claude Code on every machine.
+Cloned to `~/.claude/docs`.
 
 | File | What it is |
 |---|---|
@@ -9,7 +10,7 @@ Personal reference docs loaded by Claude Code on this machine, cloned to `~/.cla
 ## Setting this up on a new machine
 
 ```bash
-git clone <this repo> ~/.claude/docs
+git clone git@github.com:BishalGurung360/wagering-coding-standard.git ~/.claude/docs
 ```
 
 `~/.claude/CLAUDE.md` points at `~/.claude/docs/wagering-code-standards.md`, so once it is cloned
