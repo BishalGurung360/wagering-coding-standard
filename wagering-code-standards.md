@@ -1,8 +1,8 @@
 ---
 title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
-  2026-09-24)
-authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005)
+  2026-09-24, 2026-09-25)
+authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005, R006)
   — his own standards for his codebase. These rules come from human review, not from a tool.
 sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
   there is only ever one copy. If a second copy appears (an older one was recreated by hand at
@@ -222,6 +222,44 @@ this separate reason. He confirmed it as a rule the same session.
 **Conflicts with:** nothing, but it **narrows R004's scope clause** — "established repo vocabulary
 stays" now holds only while the vocabulary means the same thing. Read the two together.
 **Status:** CONFIRMED by Bishal, 2026-09-24.
+
+### R006 — Never nest loops more than two deep
+**Rule:** Two levels of loop is the maximum. A third is not allowed — extract the inner work into
+its own class or method and call it from the second level.
+**Why:** Bishal's words — *"A nested for loop should never be more than 2. 2 is the max."* Two
+levels still read as one idea ("for each market, for each of its selections"). At three the reader
+is holding three positions at once and has to work out which variable belongs to which level before
+they can read the body at all. In practice the third level is also a signal: it usually means one
+step of the work has no name yet, and giving it one removes the nesting as a side effect.
+**Wrong / Right:**
+```php
+// Wrong — groups, then markets, then selections
+foreach ($groups as $group) {
+    foreach ($group->markets as $market) {
+        foreach ($market->selections as $selection) {
+            $rows[] = $this->buildRow($selection);
+        }
+    }
+}
+
+// Right — the inner level becomes an action with a name, and the loop that is left is two deep
+foreach ($groups as $group) {
+    foreach ($group->markets as $market) {
+        $rows[] = ($this->buildSportMarketPayloadAction)($market);   // owns its own selection loop
+    }
+}
+```
+**Scope:** Loops you are writing or editing. **Does NOT trigger a project-wide audit** — an
+existing three-deep loop is left alone until its file is being changed for another reason. Counts
+nesting of loops only: a loop containing an `if` containing a loop is still two deep, and a loop
+whose body calls a method that loops is one deep at each site, which is the point of the rule.
+`array_map`/`collect()->map()` nested inside a `foreach` counts as a level — the shape is what
+matters, not the keyword.
+**Source:** Bishal, session walk 2026-09-25. NOT a senior-review rule — his own standard for his
+codebase, like R003 and R005.
+**Conflicts with:** nothing in the repo's `coding-standards.md`, which sets no nesting limit. It
+reinforces the existing rule that a multi-step action extracts each step as its own Action class.
+**Status:** CONFIRMED by Bishal, 2026-09-25.
 
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
 
