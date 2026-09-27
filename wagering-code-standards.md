@@ -261,5 +261,126 @@ codebase, like R003 and R005.
 reinforces the existing rule that a multi-step action extracts each step as its own Action class.
 **Status:** CONFIRMED by Bishal, 2026-09-25.
 
-<!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
+### R007 — A map keyed by something says `GroupedBy`, not `By`
+**Rule:** A variable holding a map whose value is a **list** — many rows bucketed under one key —
+is named `$thingsGroupedByKey`, not `$thingsByKey`. Keep plain `$thingByKey` for a one-to-one
+lookup (`$eventByUuid`, `$bookmakersByCode`).
+**Why:** Bishal's words — *"I think it's a lot clearer."* `By` alone leaves the reader guessing
+whether one value or many sit under each key, and the usual fix of pluralising the left-hand noun
+fails on words that are already plural in form: `$oddsBySelection` reads as one price per selection
+just as easily as fifty. `GroupedBy` states the multiplicity in the name instead of leaving it to
+the docblock.
+**Wrong / Right:**
+```php
+// Wrong — value is list<array{bookmaker, price, ...}>, but the name suggests one price
+$oddsBySelection = $this->oddsRepository->getForEventGroupedBySelection($eventId);
 
+// Right — says many-per-key, and matches the repository method already called GroupedBy
+$bookmakerOddsGroupedBySelection = $this->oddsRepository->getForEventGroupedBySelection($eventId);
+```
+**Scope:** Names you are writing or editing, **both sides of a call** — rename the callee's
+parameter in the same edit or you trade one mismatch for another. Does NOT trigger a sweep: `app/`
+holds hundreds of existing `$xxxByYyy` names (`$runnersByUuid`, `$bookmakerOddsByRunner`,
+`$selectionsBySaddleNumber`) and they stay until a file is touched for another reason.
+**Source:** Bishal, session walk 2026-09-27, on `BuildSportEventMarketsAction::$oddsBySelection`.
+Offered `$bookmakerOddsCellsBySelection` instead, on the grounds that `cell` is established house
+vocabulary for one bookmaker's price and `Cells` carries the multiplicity while matching the
+surrounding comments. He chose `GroupedBy` and made it the forward rule.
+**Conflicts with:** the dominant existing form. Plain `$xxxByYyy` outnumbers `GroupedBy` in `app/`
+by hundreds to zero at the time of writing, and `GroupedBy` existed only on two method names
+(`getForEventGroupedBySelection`, `surfaceRoutesGroupedByModule`). New code therefore reads
+differently from its neighbours until the convention spreads. Accepted deliberately.
+**Status:** CONFIRMED by Bishal, 2026-09-27.
+
+
+### R008 — Reach for the collection method before writing a `foreach`
+**Rule:** Before hand-writing a loop over a Collection, check whether Laravel already has the
+method: `groupBy`, `keyBy`, `map`, `filter`, `reject`, `partition`, `reduce`, `sum`, `pluck`,
+`firstWhere`, `sortBy`, `unique`, `chunk`. Use it. A hand-rolled loop is the fallback, not the
+default.
+**Why:** Bishal's words — *"This saves us a lot of lines inside a class."* A bucketing loop with
+its own accumulator array, `isset` seeding and index bookkeeping is 20 lines the reader has to
+execute in their head to learn it was a `groupBy`. The method name states the intent at the top
+of the line and the bookkeeping disappears.
+**Wrong / Right:**
+```php
+// Wrong — 20 lines whose only job is to bucket rows by a key
+$markets = [];
+
+foreach ($selections as $selection) {
+    $marketDefinitionId = (string) $selection->market_definition_id;
+
+    if (! isset($markets[$marketDefinitionId])) {
+        $markets[$marketDefinitionId] = ['definition' => $selection->marketDefinition, 'selections' => []];
+    }
+
+    $markets[$marketDefinitionId]['selections'][] = $selection;
+}
+
+// Right — the method names what is happening, and the tuple array is not needed at all
+$selectionsGroupedByMarketDefinition = $this->selectionRepository
+    ->getEventMarketSelections($eventId)
+    ->groupBy('market_definition_id');
+```
+**Watch out:** `keyBy` is not `groupBy` — it keeps ONE row per key and silently discards the rest.
+And `Model::query()->groupBy()` is SQL `GROUP BY`, a different method with the same name: it
+collapses rows to one per group, so it cannot replace a loop that needs every row.
+**Scope:** Code you are writing or editing. Keep the `foreach` when the chain would not actually be
+shorter or clearer — a `map` callback that needs a multi-line body plus a `use (...)` clause buys
+nothing. The rule is "check first and prefer the method", not "never write a loop".
+**Source:** Bishal, session walk 2026-09-27, on `BuildSportEventMarketsAction`. Replacing the
+bucketing loop with `groupBy` also folded the second loop into the first and deleted the
+intermediate array — 40 lines to 21.
+**Conflicts with:** nothing, and it **pairs with R006**. Where R006 caps nesting at two levels and
+says extract the inner work, this one often removes the need to extract at all — a third level is
+frequently a `groupBy` or a `filter` written out by hand. Reach for the method first; extract if
+the method does not fit.
+**Status:** CONFIRMED by Bishal, 2026-09-27.
+
+### R009 — A class that belongs to one event domain lives in that domain's folder
+**Rule:** Anything specific to **sports** goes in a `Sports/` subfolder of its layer; anything
+specific to **racing** goes in a `Racing/` one. This covers Controllers, Requests, Resources, DTOs
+and Actions alike — the layer folder holds only what is shared between the two domains.
+
+```
+Http/Controllers/Api/V1/Backoffice/Sports/SportFixtureController.php
+Http/Requests/V1/Backoffice/Sports/UpdateSportEventOddsRequest.php
+Http/Resources/V1/Backoffice/Sports/SportMarketClosureResource.php
+DTOs/Sports/UpdateSportEventOddsDTO.php
+Actions/Backoffice/Sports/UpdateSportEventOddsAction.php
+```
+
+**Why:** Bishal's words — *"whenever we are making a controller, a DTO, or request resources, we
+should always have them in a separate sports folder… the same logic applies for racing as well."*
+The two domains share a spine but almost no behaviour, and a flat layer folder mixes them so a
+reader opening `DTOs/` has to read each class name to find out which half of the platform it serves.
+The folder answers that before the file is opened.
+
+**Wrong / Right:**
+```
+# Wrong — sits beside RacingEventDetailDTO, AbandonRacingEventDTO and the ingestion DTOs
+app/Modules/Catalog/DTOs/UpdateSportEventOddsDTO.php
+
+# Right — beside the other sports DTOs, and a `DTOs/Sports/` folder already existed
+app/Modules/Catalog/DTOs/Sports/UpdateSportEventOddsDTO.php
+```
+
+**Racing is not there yet, and that is expected.** As of 2026-09-27 racing is still flat —
+`RacingEventController`, `AbandonRacingEventRequest`, `RacingEventResource` and
+`RacingEventDetailDTO` all sit at the top of their layer. The rule describes where racing is going,
+not where it is. Do NOT sweep racing into `Racing/` as a side effect of a sports change: it touches
+far more files, and the move is its own piece of work with its own review.
+
+**Scope:** Code you are writing or editing. A new sports class goes straight into `Sports/`. A
+racing class you are already editing may move into `Racing/`, but only when that is the task —
+never as drive-by churn inside an unrelated diff. Moving a Controller also means checking
+`ApiDocsServiceProvider` (its controller→tag map keys on the SHORT class name, so a move alone does
+not break it — a rename does) and regenerating `routes-backoffice.md`.
+
+**Source:** Bishal, session walk 2026-09-27, after ten sports files on the fixture-edit-and-liability
+branch had landed outside `Sports/` — three Catalog DTOs beside an existing `DTOs/Sports/`, and six
+Betting liability classes in a module that had no `Sports/` folder at all.
+**Conflicts with:** the current tree, for racing only — see the paragraph above.
+**Status:** CONFIRMED by Bishal, 2026-09-27.
+
+<!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
