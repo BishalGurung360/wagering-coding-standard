@@ -1,7 +1,7 @@
 ---
 title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
-  2026-09-24, 2026-09-25)
+  2026-09-24, 2026-09-25, 2026-09-30)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005, R006)
   — his own standards for his codebase. These rules come from human review, not from a tool.
 sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
@@ -382,5 +382,48 @@ branch had landed outside `Sports/` — three Catalog DTOs beside an existing `D
 Betting liability classes in a module that had no `Sports/` folder at all.
 **Conflicts with:** the current tree, for racing only — see the paragraph above.
 **Status:** CONFIRMED by Bishal, 2026-09-27.
+
+### R010 — A variable holding a class instance is named after that class
+**Rule:** Name it the class name in camelCase, in full. **For an interface, drop the `Interface`
+suffix and keep everything else.** No shortening to a nearby word, no dropping the middle.
+
+```
+BuildSportMarketPayloadAction              →  $buildSportMarketPayloadAction
+SelectionRepositoryInterface               →  $selectionRepository
+BookmakerSelectionOddsRepositoryInterface  →  $bookmakerSelectionOddsRepository
+```
+
+**Why:** Bishal's words — *"While renaming a class object, it should always use the same name as
+the class name but in camel case […] For interfaces such as this case, we remove the interface
+word from the end though."* The name then tells you the type without looking it up, and two
+instances of different classes can never collide under one convenient short name. Dropping
+`Interface` is right because the interface IS the type from the caller's side — the variable holds
+whatever the container bound, and the word adds a wiring detail the reading code does not care
+about.
+
+**Wrong / Right:**
+```php
+// Wrong — shortened to a nearby word. Which odds? There are three odds repositories.
+public function __construct(
+    private BookmakerSelectionOddsRepositoryInterface $oddsRepository,
+) {}
+
+// Right — the class name, minus Interface
+public function __construct(
+    private BookmakerSelectionOddsRepositoryInterface $bookmakerSelectionOddsRepository,
+) {}
+```
+**Scope:** Variables and promoted constructor properties holding a class or interface instance —
+actions, repositories, resolvers, connectors. **Does NOT trigger a project-wide rename**; it
+applies to declarations you write or edit. It does NOT cover variables holding *data* — a
+`Selection` model in a loop is `$selection`, not `$selectionModel`, because there the class name
+and the plain word are the same and the suffix adds nothing. Where a class genuinely appears twice
+in one constructor, the role goes in FRONT of the class name rather than replacing part of it.
+**Source:** Bishal, session walk 2026-09-30, on `BuildSportEventMarketsAction`'s `$oddsRepository`.
+**Conflicts with:** the repo's `coding-standards.md`, which says instances "carry the full class
+name in camelCase incl. role suffix" and then gives `$depositRepository` as an example. That is
+only correct when the class is `DepositRepository`; this rule is the precise form and the repo doc
+should be updated to match.
+**Status:** CONFIRMED by Bishal, 2026-09-30.
 
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
