@@ -3,7 +3,7 @@ title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
   2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
-  R006, R010, R011, R012)
+  R006, R010, R011, R012, R013)
   — his own standards for his codebase. These rules come from human review, not from a tool.
 sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
   there is only ever one copy. If a second copy appears (an older one was recreated by hand at
@@ -548,6 +548,54 @@ hand-rolled loop; this says count its passes first and pick the one-pass method.
 collection method matches the pass count of the loop, R008's own scope clause already says keep the
 loop. It also **serves R006**: a chain can exceed the two-level cap without a single `foreach` in
 sight.
+**Status:** CONFIRMED by Bishal, 2026-10-06.
+
+### R013 — `array_values()` only where the keys are actually wrong
+**Rule:** Reach for `array_values()` (and Collection's `->values()`) only when the keys are genuinely
+wrong AND something downstream can tell. Two cases qualify: the array is about to be JSON-encoded
+and its keys have gaps, or you want a map's values and mean to throw its keys away. Reindexing an
+array that is already sequential does nothing, and **"PHPStan wants a `list`" is not a reason** —
+widen the type to `array<T>` when nothing downstream needs a list.
+**Why:** Bishal's words — *"you always seem to be using this array_values a lot."* It is a whole
+pass over the data (R012) dressed up as a type cast, and it reads as if the keys mattered, so the
+next person leaves it in because they cannot tell whether something depended on it. A call that
+does nothing still costs a reader the time to work out that it does nothing.
+**The one case that genuinely bites:** a gapped array encodes as a JSON **object**, not an array,
+and the frontend's `.map()` then fails on it:
+```php
+json_encode(array_filter([1, 2, 3], fn (int $n): bool => $n !== 2));               // {"0":1,"2":3}
+json_encode(array_values(array_filter([1, 2, 3], fn (int $n): bool => $n !== 2))); // [1,3]
+```
+So after `array_filter`/`array_unique` on something that becomes a JSON array, keep it. Everywhere
+else, ask what breaks without it — if the answer is "nothing", delete it.
+**Wrong / Right:**
+```php
+// Wrong — the Collection's groups are already sequential, and the callee only ever does
+// `foreach ($selections as $selection)`. A pass per market to satisfy a `list<Selection>` docblock.
+($this->buildSportMarketPayloadAction)($definition, array_values($marketSelections->all()), $odds);
+
+// Right — hand the Collection through, and let the parameter say `Collection<int, Selection>`
+($this->buildSportMarketPayloadAction)($definition, $marketSelections, $odds);
+
+// Wrong — validated request input is already a list; this reindexes nothing
+$statuses = array_values($this->filters['status']);
+
+// Right — the keys were real and are being discarded on purpose
+$runnerIds = array_values($this->resolvedRunnerMap);
+
+// Right — array_unique leaves gaps and this is a `list` the query and the wire both read
+return array_values(array_unique($expanded));
+```
+**Scope:** Code you are writing or editing. **Does NOT trigger a project-wide sweep** — `app/`
+holds 132 `array_values()` and 74 `->values()` calls, and those stay until their file is being
+changed for another reason. `->values()` on a Collection is the same call with the same test. Where
+a `list<T>` really is required — a typed DTO property, a wire contract that must encode as a JSON
+array — keep it and let the type say why.
+**Source:** Bishal, session walk 2026-10-06, on `BuildSportEventMarketsAction` passing
+`array_values($marketSelections->all())` into `BuildSportMarketPayloadAction`.
+**Conflicts with:** nothing, and it **serves R012** — every needless `array_values()` is one more
+pass over the data — and **R003**, which already says a line that cannot change the outcome does
+not belong.
 **Status:** CONFIRMED by Bishal, 2026-10-06.
 
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
