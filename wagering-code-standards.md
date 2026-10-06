@@ -1,8 +1,9 @@
 ---
 title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
-  2026-09-24, 2026-09-25, 2026-09-30)
-authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005, R006)
+  2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06)
+authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
+  R006, R010, R011)
   — his own standards for his codebase. These rules come from human review, not from a tool.
 sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
   there is only ever one copy. If a second copy appears (an older one was recreated by hand at
@@ -425,5 +426,55 @@ name in camelCase incl. role suffix" and then gives `$depositRepository` as an e
 only correct when the class is `DepositRepository`; this rule is the precise form and the repo doc
 should be updated to match.
 **Status:** CONFIRMED by Bishal, 2026-09-30.
+
+### R011 — Read through the model, never `DB::table()`
+**Rule:** A query goes through its Eloquent model and the relations that model declares. Do not
+reach for `DB::table()` — not even inside a repository, which is the one place the gate allows it.
+**Why:** Bishal's standing preference is plain Eloquent in repositories, and `DB::table()` throws
+away everything the model already knows. Casts stop running, so a `decimal:2` price comes back
+however the driver felt like returning it and every caller re-normalises by hand; `datetime` comes
+back as a string and gets re-parsed. Declared relations go unused while the same join is written
+out again by hand, so renaming a column breaks a string nobody greps for. And it bypasses the
+`BelongsToTenant` global scope, which is harmless in the tenant-agnostic catalogue and a
+cross-tenant data leak anywhere else — a method that is safe today is a copy-paste away from not
+being.
+**Wrong / Right:**
+```php
+// Wrong — hand-joins a relation the model already declares, and loses every cast
+$rows = DB::table('bookmaker_selection_odds')
+    ->join('bookmakers', 'bookmakers.id', '=', 'bookmaker_selection_odds.bookmaker_id')
+    ->where('bookmaker_selection_odds.event_id', $eventId)
+    ->get(['bookmakers.code', 'bookmaker_selection_odds.odds', 'bookmaker_selection_odds.scraped_at']);
+
+foreach ($rows as $row) {
+    $price = $this->normaliseOdds($row->odds);                              // cast lost
+    $scrapedAt = CarbonImmutable::parse((string) $row->scraped_at);         // cast lost
+}
+
+// Right — the model, its relation, and the casts it already carries
+$bookmakerSelectionOdds = BookmakerSelectionOdds::query()
+    ->with('bookmaker')
+    ->where('event_id', $eventId)
+    ->get();
+
+foreach ($bookmakerSelectionOdds as $selectionOdds) {
+    $price = $selectionOdds->odds;                          // already numeric-string
+    $scrapedAt = $selectionOdds->scraped_at;                // already a Carbon
+}
+```
+**Scope:** Queries you are writing or editing, repositories included. **Does NOT trigger a
+project-wide sweep** — Catalog alone holds 26 existing `DB::table()` calls across 6 repositories,
+and those are left until their file is being changed for another reason. A `join()` on an *Eloquent*
+builder is fine and is not what this rule bans: the ban is on starting from `DB::table()`. Every
+other `DB` facade method — `DB::transaction()`, `DB::raw()` inside an Eloquent query — is untouched.
+Where a genuine bulk operation makes hydrating models wasteful, say so in a comment and record it in
+`decisions.md` rather than leaving the reader to guess.
+**Source:** Bishal, session walk 2026-10-06, on `BookmakerSelectionOddsRepository::getForEventGroupedBySelection()`.
+**Conflicts with:** nothing in the repo's `coding-standards.md`, and it **tightens** CLAUDE.md's
+Repository Pattern rule. That rule bans `DB::table()` in actions, services, controllers and
+commands; the custom PHPStan rule `NoDbTableOutsideRepositoriesRule` enforces exactly that line and
+goes quiet inside a `Repositories` namespace. This rule closes that gap, so **a green CI run is not
+evidence it is satisfied**.
+**Status:** CONFIRMED by Bishal, 2026-10-06.
 
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
