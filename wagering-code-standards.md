@@ -3,7 +3,7 @@ title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
   2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
-  R006, R010, R011)
+  R006, R010, R011, R012)
   — his own standards for his codebase. These rules come from human review, not from a tool.
 sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
   there is only ever one copy. If a second copy appears (an older one was recreated by hand at
@@ -475,6 +475,79 @@ Repository Pattern rule. That rule bans `DB::table()` in actions, services, cont
 commands; the custom PHPStan rule `NoDbTableOutsideRepositoriesRule` enforces exactly that line and
 goes quiet inside a `Repositories` namespace. This rule closes that gap, so **a green CI run is not
 evidence it is satisfied**.
+**Status:** CONFIRMED by Bishal, 2026-10-06.
+
+### R012 — Count the passes: a collection chain must not loop more than the loop it replaces
+**Rule:** Loops stay at the minimum, and that includes the ones inside the methods you chain.
+Before replacing a `foreach`, count the passes over the data the chain will make. If the chain
+walks the data more times than the loop did, it is not a refactor — keep the loop. Never chain
+links that undo each other (wrap then unwrap) or re-walk a collection a previous link just walked.
+**For bucketing rows into a map while shaping each row, use `mapToDictionary()`** — it groups and
+transforms in a single pass and hands back plain arrays.
+**Why:** Bishal's words — *"we are always trying to keep the for loops and nested for loops as
+minimal as possible."* R008 says reach for the collection method; it does NOT say a chain is free.
+Every link is a loop someone wrote, and the cost hides behind the method name: a chain reads as one
+line and runs as five. On a markets tree, every extra pass is over every price on the board.
+
+This rule exists because of a real failure. Asked to replace one `foreach` with a collection
+method, Claude shipped a chain that walked the data **five times instead of once** and added a
+level of nesting that R006 caps — then defended it as cleaner, because the loops were out of sight:
+
+| Version | Nesting | Passes |
+|---|---|---|
+| the original `foreach` | 1 | **1** |
+| `groupBy` + `map`(`map`→`filter`→`values`) | 2 | **5** |
+| `mapToGroups` + `toArray` | 2, inside the framework | **4** |
+| `mapToDictionary` + `all` | **0** | **1** |
+
+**Know which links cost a pass.** `all()` is free — `return $this->items;`. `toArray()` is NOT: it
+is `map(...)->all()`, and on a collection of collections each inner `toArray()` is a nested map.
+`mapToGroups()` is `mapToDictionary()` plus a `map` that wraps every bucket in a Collection — so
+`mapToGroups()->toArray()` wraps buckets only to unwrap them again, two passes spent reaching the
+array `mapToDictionary()` already had. Read the method in `vendor/` when unsure; these are ten-line
+methods.
+**Wrong / Right:**
+```php
+// Wrong — groupBy, then a map inside a map, then filter, then values: five passes, two deep
+return $bookmakerSelectionOdds
+    ->groupBy('selection_id')
+    ->map(fn (EloquentCollection $oddsForSelection): array => $oddsForSelection
+        ->map(fn (BookmakerSelectionOdds $odds): ?array => $this->toBookmakerPrice($odds))
+        ->filter()
+        ->values()
+        ->all())
+    ->all();
+
+// Also wrong — mapToGroups wraps each bucket in a Collection, toArray unwraps it again
+return $bookmakerSelectionOdds
+    ->mapToGroups(fn (BookmakerSelectionOdds $odds): array => [
+        (string) $odds->selection_id => $this->toBookmakerPrice($odds),
+    ])
+    ->toArray();
+
+// Right — one pass: bucket by key and shape the payload in the same callback, then hand back the
+// array it built. The per-row shape is its own named method, so the callback stays one line.
+return $bookmakerSelectionOdds
+    ->mapToDictionary(fn (BookmakerSelectionOdds $selectionOdds): array => [
+        (string) $selectionOdds->selection_id => $this->toBookmakerPrice($selectionOdds),
+    ])
+    ->all();
+```
+**Push the drop into the query, not into another pass.** A `filter()` whose only job is to discard
+rows is a whole extra walk; `whereHas()` / `where()` does it in SQL and the chain loses a link.
+**Scope:** Code you are writing or editing. `mapToDictionary` is public and stable but is not in
+Laravel's Collections docs the way `mapToGroups` is, so say in a comment why it was chosen. A chain
+whose links each do distinct work on one pass each is fine — the ban is on links that re-walk or
+undo one another. This does NOT mean avoid collection methods: the right answer here was still a
+collection method, just the one that costs one pass.
+**Source:** Bishal, session walk 2026-10-06, on
+`BookmakerSelectionOddsRepository::getForEventGroupedBySelection()` — he asked twice whether a link
+added a loop, and both times it had.
+**Conflicts with:** nothing, and it **narrows R008**. R008 says prefer the collection method over a
+hand-rolled loop; this says count its passes first and pick the one-pass method. Where no
+collection method matches the pass count of the loop, R008's own scope clause already says keep the
+loop. It also **serves R006**: a chain can exceed the two-level cap without a single `foreach` in
+sight.
 **Status:** CONFIRMED by Bishal, 2026-10-06.
 
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
