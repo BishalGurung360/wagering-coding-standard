@@ -3,7 +3,7 @@ title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
   2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
-  R006, R010, R011, R012, R013, R014)
+  R006, R010, R011, R012, R013, R014, R015)
   — his own standards for his codebase. These rules come from human review, not from a tool.
 sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
   there is only ever one copy. If a second copy appears (an older one was recreated by hand at
@@ -645,6 +645,54 @@ against shortening to a nearby concept (`$marketId` for a market_definition_id);
 other half of the same failure — a name that is not short for anything, just missing its subject.
 It is the scalar counterpart of R010, which does the same job for a variable holding a class
 instance.
+**Status:** CONFIRMED by Bishal, 2026-10-07.
+
+### R015 — A sports match is an Event, never a Fixture
+**Rule:** In sports code the thing is an **Event**. Say Event in class names, method names,
+variable names, docblocks and prose: `SportEventController`, `$sportEventId`, "the event's
+markets". Do not introduce `Fixture` as a second word for it.
+**Why:** Bishal — *"we have a lot of occurrences where we are using the word Fixture instead of
+Event for sports."* The codebase already decided: the model is `SportEvent`, the tables are
+`events` + `sport_events`, racing's twin is `RaceEvent`, and the Catalog module doc states that
+`competition` and `event` are used end to end, aligned with the odds platform's own naming. Against
+all of that, `Fixture` is one thing with two names — a reader meeting both has to work out whether
+they are the same, and they always are. It also splits every grep in half.
+**Wrong / Right:**
+```php
+// Wrong — a second word for SportEvent
+final class SportFixtureController { public function markets(string $fixture) {} }
+public function findFixture(string $fixtureId): ?Event {}
+/** The fixture's markets tree. */
+
+// Right — the word the model, the tables and the odds platform all use
+final class SportEventController { public function markets(string $sportEventId) {} }
+public function findEvent(string $eventId): ?Event {}
+/** The event's markets tree. */
+```
+**Two exceptions, both real.**
+
+**1. A test fixture is a different word.** `MarketFixture`, `RaceFixture`, `ZeptoFixtures` in
+`tests/Helpers/` mean sample data, not a sports match. The rule does not reach them, and renaming
+them would be the actual mistake.
+
+**2. A published URL path and route name are a contract.** `/api/v1/sports/fixtures/...` and
+`admin.sports.fixtures.*` are what the dashboard calls and what its generated client is built from.
+Changing them is a coordinated change across two repos with a deprecation window, not a sweep —
+the same line R014 draws around the `slug` JSON key. **But the route PARAMETER is not part of that
+contract:** `/fixtures/{sportEventId}` produces the identical URL to `/fixtures/{fixture}`, because
+the placeholder name is only what Laravel binds the controller argument by. Rename the parameter,
+leave the literal segment.
+**Scope:** Names and prose you are writing or editing. **Does NOT trigger a project-wide rename** —
+`app/` holds roughly 160 uses of the word today, and they stay until their file is being changed
+for another reason. When a whole class is being renamed anyway, take the word with it; when you are
+editing two lines in a file full of `fixture`, match the file and leave the sweep for its own
+ticket. A comment that is explaining the mismatch — "the URL still says fixtures" — is allowed to
+say the word.
+**Source:** Bishal, session walk 2026-10-07, after the `$marketDefinitionSlug` rename surfaced the
+same shape of problem one level up.
+**Conflicts with:** nothing, and it is the domain-word case of **R005** (never reuse a house word
+for a different job) read from the other side: here one job has two words rather than one word
+having two jobs. The URL carve-out matches **R014**'s treatment of published field names.
 **Status:** CONFIRMED by Bishal, 2026-10-07.
 
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
