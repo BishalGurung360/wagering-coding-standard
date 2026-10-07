@@ -3,7 +3,7 @@ title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
   2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
-  R006, R010, R011, R012, R013, R014, R015)
+  R006, R010, R011, R012, R013, R014, R015, R016)
   — his own standards for his codebase. These rules come from human review, not from a tool.
 sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
   there is only ever one copy. If a second copy appears (an older one was recreated by hand at
@@ -693,6 +693,60 @@ same shape of problem one level up.
 **Conflicts with:** nothing, and it is the domain-word case of **R005** (never reuse a house word
 for a different job) read from the other side: here one job has two words rather than one word
 having two jobs. The URL carve-out matches **R014**'s treatment of published field names.
+**Status:** CONFIRMED by Bishal, 2026-10-07.
+
+### R016 — A boolean carries a prefix, and the prefix says which kind it is
+**Rule:** Every boolean — variable, parameter, property, method — starts with a prefix, and the
+prefix is chosen to match what the boolean MEANS:
+
+| Prefix | Means | Example |
+|---|---|---|
+| `is` / `has` / `was` | a fact about current state | `$isSuspended`, `$hasOdds`, `$wasSettled` |
+| `shouldBe` / `should` | the state being asked for | `$shouldBeClosed`, `$shouldRetry` |
+| `can` / `may` | permission or capability | `$canReopen`, `$mayBet` |
+| `will` | a decision already taken about what happens next | `$willRefund` |
+
+A bare adjective — `$closed`, `$active`, `$suspended`, `$fresh`, `$enabled`, `$scratched` — is not
+enough, because it does not say whether it is reporting or instructing.
+**Why:** Bishal — *"using proper prefixes like isClosed, shouldBeClosed and other proper prefixes
+must always be applied to a boolean variable."* The prefix is not decoration: `is` and `shouldBe`
+are the difference between a question and a command, and the two live side by side in this code.
+Picking the wrong prefix is worse than no prefix, because it reads as correct.
+**Wrong / Right — the case this came from.** `SportMarketInfo` holds both meanings two lines apart:
+```php
+// Already taken, and it is a real question about current state
+public static function isClosed(array $info, string $marketDefinitionSlug): bool
+
+// Wrong — a bare adjective; the reader cannot tell it is an instruction
+public static function withClosure(array $info, string $slug, bool $closed, CarbonInterface $at)
+
+// ALSO wrong — `$isClosed` would put the question and the command under one word in one class
+public static function withClosure(array $info, string $slug, bool $isClosed, CarbonInterface $at)
+
+// Right — the prefix says this is the state being asked for, and reopening reads correctly too
+public static function withClosure(array $info, string $slug, bool $shouldBeClosed, CarbonInterface $at)
+```
+The same applied one layer up: a FormRequest's `isClosed()` read as "is the market closed" while it
+returned the operator's requested state. It is `shouldBeClosed()` now.
+**A prefix is for booleans, and only booleans.** The same walk found `$closed` holding a LIST of
+closed slugs. An adjective on a non-boolean is its own trap — it reads as a flag and holds an
+array, so the fix is not a prefix but a name that says what is in it:
+```php
+$closed = [];                       // Wrong — reads as a flag, holds a list
+$closedSlugs = [];                  // Right — R014: the name carries its subject
+```
+**Scope:** Booleans you are writing or editing, including method names that return one. **Does NOT
+trigger a project-wide rename** — `app/` already carries bare `$scratched`, `$enabled` and `$fresh`
+alongside `$isActive`, `$isSuspended`, `$isFresh` and `$isFinal`, and those stay until their file is
+being changed for another reason. Match the surrounding file when editing two lines in an old one.
+A published wire field is not a variable: the request body stays `closed`, exactly as R014 leaves
+the `slug` JSON key alone.
+**Source:** Bishal, session walk 2026-10-07, on `SetSportMarketClosedAction`'s `$closed` — he asked
+whether it should be `$isClosed`, and the answer was that `isClosed` was already a real predicate
+in the same class, so the parameter needed a different prefix rather than that one.
+**Conflicts with:** nothing. It pairs with **R005** (never reuse a house word for a different job) —
+the reason `$isClosed` was rejected here — and with **R014**, which handles the non-boolean half of
+the same walk.
 **Status:** CONFIRMED by Bishal, 2026-10-07.
 
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
