@@ -1,9 +1,9 @@
 ---
 title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
-  2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06)
+  2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
-  R006, R010, R011, R012, R013)
+  R006, R010, R011, R012, R013, R014)
   — his own standards for his codebase. These rules come from human review, not from a tool.
 sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
   there is only ever one copy. If a second copy appears (an older one was recreated by hand at
@@ -597,5 +597,54 @@ array — keep it and let the type say why.
 pass over the data — and **R003**, which already says a line that cannot change the outcome does
 not belong.
 **Status:** CONFIRMED by Bishal, 2026-10-06.
+
+### R014 — A name that says only the shape must carry its subject
+**Rule:** A bare `$slug`, `$id`, `$code`, `$name`, `$type`, `$status`, `$key`, `$date`, `$count`,
+`$value`, `$data` or `$result` names the SHAPE of the value and not the thing it belongs to. Give
+it its subject: `$marketDefinitionSlug`, `$eventId`, `$sportCode`, `$betStatus`. The test is one
+question — **could this name belong to more than one thing in this codebase?** If yes, qualify it.
+**Why:** Bishal, on `SetSportMarketClosedAction`'s `$slug` — *"I think it should be named as
+marketDefinitionSlug."* The shape alone reads fine while you hold the whole method in your head and
+badly a month later. In this codebase `slug` belongs to `market_definitions`, `competitions` and
+`sports`; `code` belongs to `bookmakers`, `sports` and products; `status` belongs to races, sports
+fixtures, bets and selections. A reader who meets a bare one has to trace the call to learn which,
+and a writer who meets one can pass the wrong thing and have it type-check perfectly, because both
+are `string`.
+**Wrong / Right:**
+```php
+// Wrong — slug of what? market_definitions, competitions and sports all have one
+public function __invoke(string $eventId, string $slug, bool $closed): array
+{
+    $next = SportMarketInfo::withClosure($marketInfo, $slug, $closed, Date::now());
+}
+
+// Right — the name carries its subject, and the route parameter matches so Laravel still binds
+Route::put('/fixtures/{fixture}/markets/{marketDefinitionSlug}/closed', ...);
+
+public function __invoke(string $eventId, string $marketDefinitionSlug, bool $closed): array
+{
+    $next = SportMarketInfo::withClosure($marketInfo, $marketDefinitionSlug, $closed, Date::now());
+}
+```
+**The JSON key is NOT a variable.** The response still sends `'slug' => $marketDefinitionSlug`.
+A published field name is a contract with the frontend, and the read side of the same feature
+already serves `slug` on every market — renaming one side alone breaks the screen and makes the two
+disagree. This rule is about PHP names, never about a wire key or a column name.
+**Scope:** Parameters, properties, route parameters and any variable that outlives a few lines —
+anything crossing a boundary, where the reader cannot see the subject without going to look.
+A local whose subject is plain on the same line stays short: `foreach ($selections as $selection)`,
+and `foreach ($info as $slug => $entry)` inside a class that holds nothing but market info. **Does
+NOT trigger a project-wide rename** — it bites on names you are writing or editing. When a method
+deals with exactly one entity end to end and says so in its name, the shorter form can be the
+clearer one; judge it by whether a reader could guess wrong.
+**Source:** Bishal, session walk 2026-10-07, on `SetSportMarketClosedAction`'s `$slug` — renamed
+through the route parameter, the controller, the action, the request and `SportMarketInfo`, 35
+occurrences, with the wire key deliberately left alone.
+**Conflicts with:** nothing, and it **sharpens R004**. R004 says a name must be exact and warns
+against shortening to a nearby concept (`$marketId` for a market_definition_id); this names the
+other half of the same failure — a name that is not short for anything, just missing its subject.
+It is the scalar counterpart of R010, which does the same job for a variable holding a class
+instance.
+**Status:** CONFIRMED by Bishal, 2026-10-07.
 
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
