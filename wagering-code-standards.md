@@ -1,7 +1,7 @@
 ---
 title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
-  2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07)
+  2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07, 2026-10-08)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
   R006, R010, R011, R012, R013, R014, R015, R016)
   — his own standards for his codebase. These rules come from human review, not from a tool.
@@ -477,19 +477,34 @@ goes quiet inside a `Repositories` namespace. This rule closes that gap, so **a 
 evidence it is satisfied**.
 **Status:** CONFIRMED by Bishal, 2026-10-06.
 
-### R012 — Count the passes: a collection chain must not loop more than the loop it replaces
-**Rule:** Loops stay at the minimum, and that includes the ones inside the methods you chain.
-Before replacing a `foreach`, count the passes over the data the chain will make. If the chain
-walks the data more times than the loop did, it is not a refactor — keep the loop. Never chain
-links that undo each other (wrap then unwrap) or re-walk a collection a previous link just walked.
-**For bucketing rows into a map while shaping each row, use `mapToDictionary()`** — it groups and
-transforms in a single pass and hands back plain arrays.
-**Why:** Bishal's words — *"we are always trying to keep the for loops and nested for loops as
-minimal as possible."* R008 says reach for the collection method; it does NOT say a chain is free.
-Every link is a loop someone wrote, and the cost hides behind the method name: a chain reads as one
-line and runs as five. On a markets tree, every extra pass is over every price on the board.
+### R012 — Count the passes: keep loops at the minimum, inside a chain and across a flow
+**Rule:** Loops stay at the minimum. That includes the ones inside the methods you chain, and the
+ones in every other class the data passes through.
+- **Inside a chain:** before replacing a `foreach`, count the passes over the data the chain will
+  make. If the chain walks the data more times than the loop did, it is not a refactor, so keep the
+  loop. Never chain links that undo each other (wrap then unwrap) or re-walk a collection a previous
+  link just walked. **For bucketing rows into a map while shaping each row, use
+  `mapToDictionary()`.** It groups and transforms in a single pass and hands back plain arrays.
+- **Across a flow:** every loop must work something out. A loop that only **copies or wraps** data
+  so the next step can read it should go. The loop that built the data hands it on in the shape the
+  next step reads.
 
-This rule exists because of a real failure. Asked to replace one `foreach` with a collection
+**Fewer loops is about reading first, speed second.** "It only costs 0.7 ms" is never a reason to
+keep a loop.
+**Why:** Bishal's words: *"we are always trying to keep the for loops and nested for loops as
+minimal as possible."* And later, when Claude defended two loops because they were cheap: *"It's not
+just about performance. It's about having fewer loops in our logic so that it is more
+understandable."* Every loop is one more step the reader has to follow. They cannot tell from the
+outside that a loop only moves data. They have to read it to find that out, and then remember that
+it did nothing.
+
+R008 says reach for the collection method. It does NOT say a chain is free. Every link is a loop
+someone wrote, and the loop hides behind the method name: a chain reads as one line and runs as
+five. A flow split across several classes hides its loops the same way. Each class looks fine by
+itself, and the total only shows when you follow the data from start to end. On a markets tree,
+every extra pass is also over every price on the board.
+
+This rule exists because of two real failures. **The first, inside a chain:** asked to replace one `foreach` with a collection
 method, Claude shipped a chain that walked the data **five times instead of once** and added a
 level of nesting that R006 caps — then defended it as cleaner, because the loops were out of sight:
 
@@ -500,13 +515,33 @@ level of nesting that R006 caps — then defended it as cleaner, because the loo
 | `mapToGroups` + `toArray` | 2, inside the framework | **4** |
 | `mapToDictionary` + `all` | **0** | **1** |
 
+**The second, across a flow:** asked whether the sports liability board's loops could be reduced,
+Claude counted six loops across four classes. It found two that only move data, timed them at
+0.7 ms out of a 400 ms board, and recommended keeping them because they were cheap. The timing
+answered a question nobody had asked:
+
+| # | Loop | What it works out |
+|---|---|---|
+| 1 | `BetRepository`: query rows → map keyed by selection | the lookup every later step reads |
+| 2 | Grouping action: put selections into sets, add up each set's hold | the sets and their holds |
+| 3 | Grouping action: wrap each set in a `SportSharedHoldSetDTO` | **nothing.** Same sets, new box |
+| 4 | Main + per-set action: every selection's result, each set's worst | the results |
+| 5 | Main action: `array_push($rows, ...$setLiability->rows)` | **nothing.** Same rows, one list instead of many |
+| 6 | Resource: rows → JSON | the wire shape |
+
+**How to tell a loop that only moves data:** ask *"what does this loop work out that did not exist
+before it ran?"* If the answer is "nothing, the same data in a new shape", it should go. The one
+shaping loop that belongs is the last one: the Resource turning the result into the wire shape.
+Every step before that should hand on data the next step can read as it is.
+
 **Know which links cost a pass.** `all()` is free — `return $this->items;`. `toArray()` is NOT: it
 is `map(...)->all()`, and on a collection of collections each inner `toArray()` is a nested map.
 `mapToGroups()` is `mapToDictionary()` plus a `map` that wraps every bucket in a Collection — so
 `mapToGroups()->toArray()` wraps buckets only to unwrap them again, two passes spent reaching the
 array `mapToDictionary()` already had. Read the method in `vendor/` when unsure; these are ten-line
-methods.
-**Wrong / Right:**
+methods. **A spread is a loop too.** `array_push($a, ...$b)`, `array_merge(...$lists)` and
+`[...$a, ...$b]` copy every element, without the word `foreach` anywhere.
+**Wrong / Right, inside a chain:**
 ```php
 // Wrong — groupBy, then a map inside a map, then filter, then values: five passes, two deep
 return $bookmakerSelectionOdds
@@ -533,22 +568,52 @@ return $bookmakerSelectionOdds
     ])
     ->all();
 ```
+**Wrong / Right, across a flow:**
+```php
+// Wrong: loop 1 builds the sets, then loop 2 walks them again only to put each one in a DTO
+foreach ($selections as $selection) {
+    $selectionsGroupedBySetKey[$sharedHoldSetKey][] = $selection;
+    $holdBySetKey[$sharedHoldSetKey] = bcadd($holdBySetKey[$sharedHoldSetKey] ?? '0.00', $hold, 2);
+}
+
+foreach ($selectionsGroupedBySetKey as $sharedHoldSetKey => $setMembers) {
+    $sharedHoldSets[] = new SportSharedHoldSetDTO($sharedHoldSetKey, $setMembers, $holdBySetKey[$sharedHoldSetKey]);
+}
+
+// Right: one loop. What it built is handed on as it is, and the next step reads a set's hold from
+// the map beside it. (The DTO here is only an example. The point is that no loop runs to build it.)
+foreach ($selections as $selection) {
+    $selectionsGroupedBySetKey[$sharedHoldSetKey][] = $selection;
+    $holdBySetKey[$sharedHoldSetKey] = bcadd($holdBySetKey[$sharedHoldSetKey] ?? '0.00', $hold, 2);
+}
+
+return new SportSharedHoldSetsDTO($selectionsGroupedBySetKey, $holdBySetKey);
+```
 **Push the drop into the query, not into another pass.** A `filter()` whose only job is to discard
 rows is a whole extra walk; `whereHas()` / `where()` does it in SQL and the chain loses a link.
-**Scope:** Code you are writing or editing. `mapToDictionary` is public and stable but is not in
-Laravel's Collections docs the way `mapToGroups` is, so say in a comment why it was chosen. A chain
-whose links each do distinct work on one pass each is fine — the ban is on links that re-walk or
-undo one another. This does NOT mean avoid collection methods: the right answer here was still a
-collection method, just the one that costs one pass.
+**Scope:** Code you are writing or editing, and the flow it belongs to. **Does NOT trigger a
+project-wide sweep.** `mapToDictionary` is public and stable but is not in Laravel's Collections
+docs the way `mapToGroups` is, so say in a comment why it was chosen. A chain whose links each do
+distinct work on one pass each is fine — the ban is on links that re-walk or undo one another. This
+does NOT mean avoid collection methods: the right answer here was still a collection method, just
+the one that costs one pass. Nor does it mean squeezing two loops that do different work into one
+loop with a long body. Two short loops with clear jobs beat one loop doing three things. The target
+is loops that work nothing out. When the logic needs two passes, both stay, and one comment says
+why. For example, a set's hold must be complete before any of its results can be worked out.
 **Source:** Bishal, session walk 2026-10-06, on
 `BookmakerSelectionOddsRepository::getForEventGroupedBySelection()` — he asked twice whether a link
-added a loop, and both times it had.
+added a loop, and both times it had. Extended to whole flows in the session walk 2026-10-08, on
+`CalculateSportEventLiabilityAction` and the two actions and the Resource it feeds.
 **Conflicts with:** nothing, and it **narrows R008**. R008 says prefer the collection method over a
 hand-rolled loop; this says count its passes first and pick the one-pass method. Where no
 collection method matches the pass count of the loop, R008's own scope clause already says keep the
 loop. It also **serves R006**: a chain can exceed the two-level cap without a single `foreach` in
-sight.
-**Status:** CONFIRMED by Bishal, 2026-10-06.
+sight. Read the across-a-flow half with the repo rule that **a multi-step action extracts each step
+as its own Action class**. Those boundaries are where copy and wrap loops come from: each step hands
+over its result in its own DTO, and the next step loops to unpack it. Both rules stand. Split into
+steps, then choose each hand-over shape so the next step reads it directly, instead of adding a loop
+at the boundary.
+**Status:** CONFIRMED by Bishal, 2026-10-06. Across-a-flow half CONFIRMED 2026-10-08.
 
 ### R013 — `array_values()` only where the keys are actually wrong
 **Rule:** Reach for `array_values()` (and Collection's `->values()`) only when the keys are genuinely
