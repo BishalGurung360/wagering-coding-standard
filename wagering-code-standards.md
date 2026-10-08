@@ -3,7 +3,7 @@ title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
   2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07, 2026-10-08)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
-  R006, R010, R011, R012, R013, R014, R015, R016)
+  R006, R010, R011, R012, R013, R014, R015, R016, R017)
   — his own standards for his codebase. These rules come from human review, not from a tool.
 sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
   there is only ever one copy. If a second copy appears (an older one was recreated by hand at
@@ -813,5 +813,46 @@ in the same class, so the parameter needed a different prefix rather than that o
 the reason `$isClosed` was rejected here — and with **R014**, which handles the non-boolean half of
 the same walk.
 **Status:** CONFIRMED by Bishal, 2026-10-07.
+
+### R017 — A method that returns a value is named for the value, not for an action
+**Rule:** If a method's job is to hand something back, name it after what comes back:
+`placeholdersFor()`, `sportLiabilityBetTypes()`, `statusCommaSeparated()`. Save the imperative verb
+for a method that actually DOES the thing — `applyBetOutcome()`, `selectStat()`, `upsertOdds()`.
+A verb on a value-returner promises work the method never performs.
+**Why:** Bishal, on `BetRepository::bindPlaceholders()` — *"is this name correct?"* It was not. The
+method returns the string `?,?,?` and binds nothing; the bindings travel separately, as the second
+argument to `selectRaw`. A reader meeting `bindPlaceholders($countedBetTypes)` reasonably expects the
+binding to be done, then has to work out why the same array is passed again alongside. The name
+pointed at the wrong half of the mechanism.
+**The code usually tells you first.** One call site already read:
+```php
+$placeholders = self::bindPlaceholders($sportCodes);
+```
+When the caller has to rename the result to say what it is, the method is misnamed. That assignment
+is the cheapest review signal there is — look for it.
+**Wrong / Right:**
+```php
+// Wrong — an imperative verb on something that only builds a string
+private static function bindPlaceholders(array $values): string
+
+'bets.bet_type IN ('.self::bindPlaceholders($countedBetTypes).')'
+
+// Right — named for what it hands back, and it reads at the call site
+private static function placeholdersFor(array $values): string
+
+'bets.bet_type IN ('.self::placeholdersFor($countedBetTypes).')'
+```
+**Scope:** Methods you are writing or editing, private helpers included. **Does NOT trigger a
+project-wide rename.** House verb prefixes that are already established vocabulary stay —
+`Resolve*Action`, `Derive*Action`, `Build*Action`, `Upsert*Action` name classes whose whole job is
+that verb, and an Action's `__invoke()` is a verb by construction. A getter does not need a `get`
+prefix to satisfy this; `sportLiabilityBetTypes()` is better than `getSportLiabilityBetTypes()`.
+The test is only this: does the name claim work the method does not do?
+**Source:** Bishal, session walk 2026-10-08, on `BetRepository::bindPlaceholders()` — renamed to
+`placeholdersFor()`, three call sites, all private to that class.
+**Conflicts with:** nothing. It is the method-name counterpart of **R016** (a boolean's prefix must
+match what the boolean means) and of **R014** (a name must carry its subject): all three are the
+same failure — a name describing the wrong side of what the thing is.
+**Status:** CONFIRMED by Bishal, 2026-10-08.
 
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
