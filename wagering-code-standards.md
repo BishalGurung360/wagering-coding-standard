@@ -1,9 +1,9 @@
 ---
 title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
-  2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07, 2026-10-08)
+  2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07, 2026-10-08, 2026-10-14)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
-  R006, R010, R011, R012, R013, R014, R015, R016, R017)
+  R006, R010, R011, R012, R013, R014, R015, R016, R017, R018)
   — his own standards for his codebase. These rules come from human review, not from a tool.
 sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
   there is only ever one copy. If a second copy appears (an older one was recreated by hand at
@@ -132,10 +132,20 @@ return Selection::query()
 **Scope:** Applies when the guarantee is real — an upstream guard, a DB constraint, or a caller
 set that is closed and checked. Verify before deleting: confirm every caller, and confirm with
 data where the claim is about data. A guard that is merely *usually* true is not redundant.
+
+**A backoffice endpoint has one caller: the backoffice screen.** So its caller set is closed. A
+server-side check that refuses input the screen never sends is a guard that cannot fire, and it
+goes. Bishal's words: *"every caller is the screen for the backoffice part. If the backoffice never
+sends this, I don't think we need to keep this check here."* The case: a 422 refusing a `player`
+rename on a selection with no player, when the Edit dialog only shows the player box on player-prop
+rows. Before deleting, confirm in the frontend code that the screen really never sends it.
+This does NOT remove validation the screen CAN trip: an empty field the operator clears, or a rename
+that clashes with a unique index. Those stay, because an operator can cause them.
 **Source:** Bishal, session walk 2026-09-23, on `SelectionRepository::getEventMarketSelections`.
+Backoffice extension: session walk 2026-10-11, on `UpdateSportEventSelectionsAction`'s player check.
 NOT a senior-review rule — his own standard for his codebase.
 **Conflicts with:** nothing in the repo's `coding-standards.md`.
-**Status:** CONFIRMED by Bishal, 2026-09-23.
+**Status:** CONFIRMED by Bishal, 2026-09-23. Backoffice extension CONFIRMED 2026-10-11.
 
 ### R004 — Names say exactly what the thing is, in simple words
 **Rule:** Every name — variable, class, method, function — must say exactly what it holds or
@@ -145,7 +155,9 @@ does, using **common, everyday English words**. Two parts, both required:
    `$marketDefinitionId`, not `$marketId`. Do not shorten a name to a nearby concept.
 2. **Simple.** Prefer the plain word over the clever one: `total` not `aggregate`, `create` not
    `instantiate`, `stop` not `terminate`, `next` not `subsequent`, `leftover` not `residual`,
-   `use` not `utilise`, `start` not `commence`, `skip` not `omit`.
+   `use` not `utilise`, `start` not `commence`, `skip` not `omit`. A picture-word counts as a
+   clever word too: `parked` makes the reader work out what is being pictured before they can read
+   the line, so say the plain fact instead.
 
 **A long name is fine.** Length is never the problem. Being vague or using a hard word is.
 `$selectionsWithNoPriceCount` beats `$unpricedCardinality` every time.
@@ -180,6 +192,12 @@ $count = $bets->count();
 
 // Right — long but exact
 $openBetsCount = $bets->count();
+
+// Wrong — "parked" is a picture the reader has to decode: parked where, and why?
+$parkedGroupRows[] = [...$groupRow, 'name' => $group['id']];
+
+// Right — longer, but it says plainly what the rows are, with no strong vocabulary needed
+$groupRowsWithTemporaryNames[] = [...$groupRow, 'name' => $group['id']];
 ```
 **Scope:** Every new or edited name — variables, classes, methods, functions. **Does NOT trigger
 a project-wide rename.** Established repo vocabulary stays (`Resolve*Action`, `Derive*Action`,
@@ -188,6 +206,10 @@ bites on names you are writing, not names you are reading. When a domain term is
 word — `dividend`, `scratching`, `barrier`, `punter` — use it; the glossary exists for those.
 **Source:** Bishal, session walk 2026-09-23, on
 `BuildSportEventMarketsAction`'s `$marketId`. He states the senior flags this constantly.
+The `$groupRowsWithTemporaryNames` example: Bishal, 2026-10-14, on
+`MarketDisplayGroupRepository::replaceOrderedGroups()` — *"although the name is a bit longer, it
+really simplifies the name, and it is very easy to understand. You don't need strong vocabulary for
+this."*
 **Conflicts with:** nothing. The repo's `coding-standards.md` says "naming reads like plain
 English" and that instances carry the full class name — this extends it to say *simple* English,
 and to cover class and method names too.
@@ -854,5 +876,70 @@ The test is only this: does the name claim work the method does not do?
 match what the boolean means) and of **R014** (a name must carry its subject): all three are the
 same failure — a name describing the wrong side of what the thing is.
 **Status:** CONFIRMED by Bishal, 2026-10-08.
+
+### R018 — Work through a Collection, not PHP's array functions
+**Rule:** Use `collect()` and the Collection API in place of `array_map`, `array_filter`,
+`array_column`, `array_merge`, `array_unique`, `array_diff`, `array_intersect`, `array_keys`,
+`array_flip`, `array_slice` and the rest of the `array_*` family. Each one has a Collection method
+that reads better: `map`, `filter`, `pluck`, `merge`/`concat`, `unique`, `diff`, `intersect`,
+`keys`, `flip`, `slice`.
+
+Three things that come with it:
+
+1. **Never wrap something that is already a Collection.** An Eloquent read hands one back already,
+   so `collect($selections->all())` unwraps it only to wrap it again. Call the method on what you
+   were given.
+2. **Count the passes anyway (R012).** Switching vocabulary is not permission to add passes. Four
+   chained links are four loops however neat the line looks, so prefer the single-pass method —
+   `mapToDictionary()`, `mapWithKeys()`, `reduce()` — over a chain that reaches the same place in
+   four.
+3. **End with `->all()` where the signature says `array`.** This rule changes how the work is done,
+   not what a method returns. Do not start handing Collections out of methods typed `array`, and
+   `->values()` still answers to R013.
+
+**Why:** Bishal — *"instead of using the PHP methods such as `array_column`, `array_filter`,
+`array_map` etc., always use Laravel's Collection class with the `collect` method instead."* Two
+reasons it matters beyond taste. **Reading order:** stacked native calls run inside-out, so the
+reader starts in the middle and works outward, while a chain reads left to right in the order the
+work happens. **One vocabulary:** the native family is not internally consistent — `array_map`
+takes the callback first and `array_filter` takes the array first, `array_filter` preserves keys
+and `array_map` reindexes — so every call needs its own recall. Collection methods take the
+callback in one place and document their key behaviour once.
+
+**Wrong / Right:**
+```php
+// Wrong — three native calls, read from the inside out, with a splat holding them together
+$claimedSlugs = array_merge(...array_filter(array_column($configuredMarketGroups, 'market_slugs')));
+
+// Right — same number of passes, read in the order it happens
+$claimedSlugs = collect($configuredMarketGroups)->pluck('market_slugs')->filter()->flatten()->all();
+```
+```php
+// Wrong — unwraps a Collection so it can wrap it again
+$slugs = collect($selections->all())->map(static fn (Selection $selection): string => $selection->name)->all();
+
+// Right — it was already a Collection
+$slugs = $selections->map(static fn (Selection $selection): string => $selection->name)->all();
+```
+```php
+// Wrong — the vocabulary is right and the pass count is not: group, then walk each group again
+$oddsGroupedBySelection = collect($rows)->groupBy('selection_id')->map(fn (Collection $group): array => $group->map(...)->all())->all();
+
+// Right — one pass, because mapToDictionary groups and shapes together (R012)
+$oddsGroupedBySelection = collect($rows)->mapToDictionary(fn (object $row): array => [$row->selection_id => $this->cell($row)])->all();
+```
+**Scope:** Code you are writing or editing. **Does NOT trigger a project-wide sweep** — `app/`
+holds roughly 198 `array_map`, 149 `array_values`, 87 `array_filter` and 26 `array_column` calls
+today, and they stay until their file is being changed for another reason. Three things are not
+collection pipelines and are untouched: a single-value check (`array_key_exists()`,
+`array_is_list()`), building an array literal or spreading one (`[...$a, ...$b]`), and
+`array_values()` where R013 says it genuinely belongs.
+**Source:** Bishal, session walk 2026-10-14.
+**Conflicts with:** nothing, and it **widens R008**. R008 says reach for the collection method
+before hand-writing a `foreach`; this says the same about the native array functions, which are
+loops too — they just hide it behind a function name. It is **governed by R012**: where a chain
+would walk the data more times than the native calls did, R012 wins and the single-pass method is
+the answer, not a longer chain.
+**Status:** CONFIRMED by Bishal, 2026-10-14.
 
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
