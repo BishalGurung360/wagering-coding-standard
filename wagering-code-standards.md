@@ -1,7 +1,7 @@
 ---
 title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
-  2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07, 2026-10-08, 2026-10-14)
+  2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07, 2026-10-08, 2026-10-14, 2026-10-15)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
   R006, R010, R011, R012, R013, R014, R015, R016, R017, R018)
   — his own standards for his codebase. These rules come from human review, not from a tool.
@@ -655,6 +655,14 @@ json_encode(array_values(array_filter([1, 2, 3], fn (int $n): bool => $n !== 2))
 ```
 So after `array_filter`/`array_unique` on something that becomes a JSON array, keep it. Everywhere
 else, ask what breaks without it — if the answer is "nothing", delete it.
+
+**In a Collection chain, leave `->values()` off.** `map()`, `filter()`, `intersect()`, `diff()`,
+`unique()` and `sort()` keep the keys they were given, and almost nothing cares: a `foreach`, a
+`whereIn()`, a spread (`[...$slugs]`), `array_diff()`, an `=== []` check and a resource collection
+(which renumbers numeric keys itself before JSON) all work the same with gaps. Add `->values()` only
+when the raw array is JSON-encoded without a resource, or when something reads it by position
+(`$slugs[0]`). A `list<T>` on a DTO property or a parameter is **not** that reason — widen it to
+`array<int, T>` instead of renumbering to fit it.
 **Wrong / Right:**
 ```php
 // Wrong — the Collection's groups are already sequential, and the callee only ever does
@@ -673,17 +681,42 @@ $runnerIds = array_values($this->resolvedRunnerMap);
 // Right — array_unique leaves gaps and this is a `list` the query and the wire both read
 return array_values(array_unique($expanded));
 ```
+```php
+// Wrong — $marketDefinitions came from a query, so its keys are already 0..n, and the only reader
+// is a whereIn(). The ->values() renumbers nothing.
+$everySlug = $marketDefinitions
+    ->map(static fn (MarketDefinition $definition): string => (string) $definition->slug)
+    ->values()
+    ->all();
+
+// Right
+$everySlug = $marketDefinitions
+    ->map(static fn (MarketDefinition $definition): string => (string) $definition->slug)
+    ->all();
+
+// Wrong — intersect() does leave gaps, but every reader loops, spreads or passes it to whereIn().
+// The ->values() was only there to fit a `list<string>` DTO property.
+$operatorGroupMarketDefinitionSlugs = $members->pluck('marketDefinition.slug')->intersect($pricedSlugs)->values()->all();
+
+// Right — and the DTO property it fills says `array<int, string>`
+$operatorGroupMarketDefinitionSlugs = $members->pluck('marketDefinition.slug')->intersect($pricedSlugs)->all();
+```
 **Scope:** Code you are writing or editing. **Does NOT trigger a project-wide sweep** — `app/`
 holds 132 `array_values()` and 74 `->values()` calls, and those stay until their file is being
 changed for another reason. `->values()` on a Collection is the same call with the same test. Where
-a `list<T>` really is required — a typed DTO property, a wire contract that must encode as a JSON
-array — keep it and let the type say why.
+a `list<T>` really is required — a wire contract that must encode as a JSON array, or a reader that
+takes an element by position — keep it and let the type say why. A DTO property typed `list<T>` is
+not a requirement on its own: look at who reads it.
 **Source:** Bishal, session walk 2026-10-06, on `BuildSportEventMarketsAction` passing
-`array_values($marketSelections->all())` into `BuildSportMarketPayloadAction`.
+`array_values($marketSelections->all())` into `BuildSportMarketPayloadAction`. Collection-chain
+extension: Bishal, 2026-10-15, on `ResolveSportEventMarketGroupsAction` and
+`ResolveOthersMarketGroupAction` keeping `->values()` only to fit `SportMarketGroupDTO`'s
+`list<string>` — *"lets remove values if the behaviour does not change"* and *"in such situations,
+while using collection classes, lets not use values()."*
 **Conflicts with:** nothing, and it **serves R012** — every needless `array_values()` is one more
 pass over the data — and **R003**, which already says a line that cannot change the outcome does
 not belong.
-**Status:** CONFIRMED by Bishal, 2026-10-06.
+**Status:** CONFIRMED by Bishal, 2026-10-06. Collection-chain extension CONFIRMED 2026-10-15.
 
 ### R014 — A name that says only the shape must carry its subject
 **Rule:** A bare `$slug`, `$id`, `$code`, `$name`, `$type`, `$status`, `$key`, `$date`, `$count`,
