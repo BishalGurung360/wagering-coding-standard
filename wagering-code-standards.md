@@ -1,9 +1,10 @@
 ---
 title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
-  2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07, 2026-10-08, 2026-10-14, 2026-10-15)
+  2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07, 2026-10-08, 2026-10-14, 2026-10-15,
+  2026-10-27)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
-  R006, R010, R011, R012, R013, R014, R015, R016, R017, R018, R019)
+  R006, R010, R011, R012, R013, R014, R015, R016, R017, R018, R019, R020)
   — his own standards for his codebase. These rules come from human review, not from a tool.
 sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
   there is only ever one copy. If a second copy appears (an older one was recreated by hand at
@@ -1035,5 +1036,94 @@ lookup removed, or disappears when the lookup was all it did.
 `int $id` + manual `find()`"*. That rule bans the obvious shape; this one covers the shape that
 hides behind an Action, and names what to check before concluding binding is impossible.
 **Status:** CONFIRMED by Bishal, 2026-10-14.
+
+### R020 — A comment inside a method must earn its place: short, and never a repeat
+**Rule:** Inside a method body, write a comment only when the code would mislead a reader without
+it. Keep it to one or two lines, and say *why*, not *what*. Before writing one, ask: **would a
+careful reader get this wrong, or "fix" it, without this comment?** If not, leave it out. If the
+answer is already in a docblock (the class's own, or the class being called), leave it out.
+
+Earns a comment:
+- a line that looks pointless and would be deleted: a sort, a guard, a reindex
+- a rule that comes from outside the code: the law, the odds platform's behaviour, two writers
+  racing each other
+- the cases R011 and R012 already ask for
+
+Never goes in a comment:
+- what the class docblock, or the docblock of the class being called, already says
+- what the names already say. Fix the name instead (R004).
+- history: "used to", "on stage", "when it ports", "until X existed"
+- measurements, byte counts, timings
+- the options you did not pick, beyond one line naming the obvious one a reader would reach for
+
+Those go in the commit message, the PR description, `decisions.md` or an ADR.
+
+**Do not match the amount of commenting in the file you are in.** A file full of long comments is
+the problem this rule fixes, not the pattern to follow.
+
+**One exception: a Resource's `toArray()`.** Scramble turns a `//` comment above a key into that
+field's description in the published API docs. Keep one short sentence about what the field means
+to the client, and drop the story of how it works inside. Deleting it outright removes API
+documentation.
+
+**Why:** Bishal's words: *"Are these really necessary because they are making the class longer."*
+- A long comment block costs the reader before the code does. `FinaliseSportEventAction` has more
+  comment than logic.
+- Comments go stale and nothing catches them. `SportMarketSelectionResource` still says a class is
+  "on stage" and will arrive "when it ports", long after it landed on main.
+- The cost R004 names for hard words applies to hard paragraphs too.
+- Most of these were written by Claude: 21 of the 23 commits that wrote the six examples. Claude
+  writes the reasoning it worked through into the code, then copies that amount of commenting into
+  the next change.
+
+**Wrong / Right:**
+```php
+// Wrong: the class docblock already says "Settling CLOSES the market. There is no
+// 'close it first' precondition", and this says it again at the line
+// No OTHER status precondition, and deliberately not "the market must be closed first".
+// Nobody may still be betting into a market being settled, and settling now guarantees that
+// itself: the write below stamps `closed_at` alongside the outcome, so the market shuts as
+// part of being settled rather than in a separate act beforehand. ...
+throw_if(...);
+
+// Right: said once, in the docblock
+throw_if(...);
+```
+```php
+// Wrong: the story SportSelectionRole's own docblock already tells
+// Same order the event list publishes this market in. Without it the identical
+// soccer market reads home/draw/away on the card and draw/home/away on the page
+// the card opens, because the query returns whatever the insert order was.
+->sortBy(static fn (array $row): int => SportSelectionRole::rank($row['role']))
+
+// Right: the method name says what it does, and its docblock says why
+->sortBy(static fn (array $row): int => SportSelectionRole::rank($row['role']))
+```
+```php
+// Right: one line, and it stops someone deleting a call that looks pointless
+// sortBy keeps the old keys; reindex so the selections encode as a JSON array, not an object.
+->values()
+```
+**Scope:** `//` comments inside method bodies that you are writing or editing.
+- **Does NOT trigger a project-wide sweep.** `app/` has about 590 blocks of three or more comment
+  lines inside methods (338 in Catalog). They are trimmed only in files Bishal names, or in files
+  being changed for another reason.
+- When trimming, a fact written down nowhere else moves into the class docblock as one sentence. It
+  is not deleted.
+- Docblocks are not capped by this rule, but the "say it once" half applies to them too.
+
+**Source:** Bishal, session walk 2026-10-27, on the return statement in `BuildSportMarketAction`.
+It had three comment blocks over `id`, `is_h2h_market` and `sortBy()`: two repeated a docblock, and
+one covered for the vague variable name `$market`. NOT a senior-review rule — his own standard for
+his codebase.
+**Conflicts with:** nothing.
+- The "reason comment at the site" exceptions in the repo's `coding-standards.md` are exactly the
+  kind of comment this rule keeps.
+- It pairs with **R003** (a comment does not excuse redundant code) and **R004** (simple words: a
+  hard paragraph costs what a hard word does).
+- The "say so in a comment" cases in R011 and R012 are allowed under this rule, kept to one or two
+  lines.
+
+**Status:** CONFIRMED by Bishal, 2026-10-27.
 
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
