@@ -5,7 +5,7 @@ status: in progress (built 2026-09-15 from live PR-review sessions; extended 202
   2026-10-27)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
   R006, R010, R011, R012, R013, R014, R015, R016, R017, R018, R019, R020, R021, R022, R023, R024,
-  R025, R026)
+  R025, R026, R027)
   — his own standards for his codebase. These rules come from human review, not from a tool.
 sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
   there is only ever one copy. If a second copy appears (an older one was recreated by hand at
@@ -417,7 +417,14 @@ suffix and keep everything else.** No shortening to a nearby word, no dropping t
 BuildSportMarketPayloadAction              →  $buildSportMarketPayloadAction
 SelectionRepositoryInterface               →  $selectionRepository
 BookmakerSelectionOddsRepositoryInterface  →  $bookmakerSelectionOddsRepository
+SportEventScoreDTO                         →  $sportEventScoreDTO
 ```
+
+**A DTO keeps its `DTO` suffix.** A variable, parameter or property holding a DTO is named after its
+class in camelCase, `DTO` included: `SportMarketsIngestionContextDTO` →
+`$sportMarketsIngestionContextDTO`. The suffix tells the reader at once that the value is a plain
+carrier of other values, not a model to query or a service to call, and it stops the name colliding
+with a model of the same stem (`$sportEvent` holds the model, `$sportEventScoreDTO` holds the score).
 
 **Why:** Bishal's words — *"While renaming a class object, it should always use the same name as
 the class name but in camel case […] For interfaces such as this case, we remove the interface
@@ -439,18 +446,29 @@ public function __construct(
     private BookmakerSelectionOddsRepositoryInterface $bookmakerSelectionOddsRepository,
 ) {}
 ```
+```php
+// Wrong — a DTO named like a plain value
+public function __invoke(SportEventScoreDTO $sportEventScore, bool $isDrawOffered, string $sportCode): array
+
+// Right — the class name in camelCase, DTO included
+public function __invoke(SportEventScoreDTO $sportEventScoreDTO, bool $isDrawOffered, string $sportCode): array
+```
 **Scope:** Variables and promoted constructor properties holding a class or interface instance —
 actions, repositories, resolvers, connectors. **Does NOT trigger a project-wide rename**; it
 applies to declarations you write or edit. It does NOT cover variables holding *data* — a
 `Selection` model in a loop is `$selection`, not `$selectionModel`, because there the class name
-and the plain word are the same and the suffix adds nothing. Where a class genuinely appears twice
-in one constructor, the role goes in FRONT of the class name rather than replacing part of it.
+and the plain word are the same and the suffix adds nothing. **The exception is a DTO, which keeps
+its suffix (above).** Existing DTO variables without it (`$sportLegContext`, `$cell`) change when
+their file is touched for another reason. Where a class genuinely appears twice in one constructor,
+the role goes in FRONT of the class name rather than replacing part of it.
 **Source:** Bishal, session walk 2026-09-30, on `BuildSportEventMarketsAction`'s `$oddsRepository`.
+DTO section: Bishal, 2026-10-27, on `$sportMarketsIngestionContextDTO`: *"we suffix it with the
+"DTO" text. This is correct."*
 **Conflicts with:** the repo's `coding-standards.md`, which says instances "carry the full class
 name in camelCase incl. role suffix" and then gives `$depositRepository` as an example. That is
 only correct when the class is `DepositRepository`; this rule is the precise form and the repo doc
 should be updated to match.
-**Status:** CONFIRMED by Bishal, 2026-09-30.
+**Status:** CONFIRMED by Bishal, 2026-09-30. DTO section CONFIRMED 2026-10-27.
 
 ### R011 — Read through the model, never `DB::table()`
 **Rule:** A query goes through its Eloquent model and the relations that model declares. Do not
@@ -1332,6 +1350,45 @@ carries data into another module or a queued job is not "only copying `validated
 `9eae237`. Confirmed by Bishal, 2026-10-27.
 **Conflicts with:** the repo's `.claude/docs/explanation/api-conventions.md` "Controller Pattern",
 which still shows `PlaceBetDTO::fromRequest`. That doc is out of date under this rule.
+**Status:** CONFIRMED by Bishal, 2026-10-27.
+
+### R027 — An Action that takes four or more parameters takes a DTO instead
+**Rule:** When an Action's `__invoke()` would take four or more parameters, put the values into one
+DTO. The model the Action works on (often bound in the route) may stay its own parameter, beside the
+DTO. This is for **Action classes only**: an ordinary method, a private helper, a repository method
+or a constructor keeps plain parameters. When the values come from a request, the FormRequest
+builds the DTO (R026), and the DTO has no `fromRequest()`.
+**Why:** Bishal's words: *"if an action class takes 4 or more than 4 parameters, use dto instead …
+only for action classes, not for normal methods."* A long list of parameters of the same type can be
+passed in the wrong order and still type-check. `FinaliseSportEventAction` took four ints in a row
+(home, away, home final, away final), so swapping two at a call site would have settled bets on the
+wrong score with no error. Named DTO fields make every value say what it is at every call site.
+**Wrong / Right:**
+```php
+// Wrong — six values after the event, four of them ints in a row
+public function __invoke(
+    SportEvent $sportEvent,
+    int $homeScore,
+    int $awayScore,
+    ?int $homeScoreFinal = null,
+    ?int $awayScoreFinal = null,
+    bool $shouldVoidLinesAndTotals = false,
+    ?SportDeclaredResult $declaredResult = null,
+): void
+
+// Right — the event, plus one DTO the request builds
+public function __invoke(SportEvent $sportEvent, FinaliseSportEventDTO $finaliseSportEventDTO): void
+
+($finaliseSportEventAction)($sportEvent, $request->toFinaliseSportEventDTO());
+```
+**Scope:** Actions you are writing or editing. **Does NOT trigger a project-wide sweep:** 105 of the
+738 Actions take four or more parameters today (10 in sports), and each changes when its file is
+touched for another reason. Three or fewer parameters stay plain: a DTO for two values is a layer
+that works nothing out (R022).
+**Source:** Bishal, session walk 2026-10-27, after `FinaliseSportEventAction`'s six values became
+`FinaliseSportEventDTO` (`5064f669a`). NOT a senior-review rule — his own standard for his codebase.
+**Conflicts with:** nothing. It pairs with **R026** (the FormRequest builds the DTO) and **R022**
+(no layer that works nothing out).
 **Status:** CONFIRMED by Bishal, 2026-10-27.
 
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
