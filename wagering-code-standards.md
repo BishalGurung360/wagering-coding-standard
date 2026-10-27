@@ -1066,6 +1066,20 @@ field's description in the published API docs. Keep one short sentence about wha
 to the client, and drop the story of how it works inside. Deleting it outright removes API
 documentation.
 
+**Class docblocks.** A class docblock opens with one sentence saying what the class does, then holds
+only the rules a reader needs that the code cannot show. Aim for 10 lines or fewer. Going over is the
+sign that something belongs somewhere else. The "never goes in" list applies here too, plus:
+- nothing the module doc or the module's `CLAUDE.md` already says. Point to it instead.
+- no counts of live data ("999 markets", "27 events"). They go stale as the data changes.
+- nothing about what the class does NOT do, unless a reader would reasonably expect it to
+- no known gaps or future work. Those go in `known-issues.md` if they affect production, otherwise
+  nowhere.
+- nothing the signature or the code already shows (what it returns, which class shapes the output)
+
+A long business explanation (the wagering rules, a worked example) belongs in the module doc, in
+business words. A fixed fact from outside the code (the law, the odds platform's protocol) can stay,
+as one sentence. The same applies to the prose in a method's docblock.
+
 **Why:** Bishal's words: *"Are these really necessary because they are making the class longer."*
 - A long comment block costs the reader before the code does. `FinaliseSportEventAction` has more
   comment than logic.
@@ -1104,18 +1118,20 @@ throw_if(...);
 // sortBy keeps the old keys; reindex so the selections encode as a JSON array, not an object.
 ->values()
 ```
-**Scope:** `//` comments inside method bodies that you are writing or editing.
+**Scope:** `//` comments inside method bodies, class docblocks, and the prose in method docblocks,
+that you are writing or editing.
 - **Does NOT trigger a project-wide sweep.** `app/` has about 590 blocks of three or more comment
   lines inside methods (338 in Catalog). They are trimmed only in files Bishal names, or in files
   being changed for another reason.
 - When trimming, a fact written down nowhere else moves into the class docblock as one sentence. It
   is not deleted.
-- Docblocks are not capped by this rule, but the "say it once" half applies to them too.
 
 **Source:** Bishal, session walk 2026-10-27, on the return statement in `BuildSportMarketAction`.
 It had three comment blocks over `id`, `is_h2h_market` and `sortBy()`: two repeated a docblock, and
 one covered for the vague variable name `$market`. NOT a senior-review rule — his own standard for
-his codebase.
+his codebase. Class docblock section: same session — *"We can't have the class doc blocks being too
+long as well."* 117 of the 235 sports classes had a class docblock over 10 lines; the longest,
+`ResolveLevelScoreOutcomeAction`, ran 49, much of it repeating Betting's `docs/sports-settlement.md`.
 **Conflicts with:** nothing.
 - The "reason comment at the site" exceptions in the repo's `coding-standards.md` are exactly the
   kind of comment this rule keeps.
@@ -1124,6 +1140,6 @@ his codebase.
 - The "say so in a comment" cases in R011 and R012 are allowed under this rule, kept to one or two
   lines.
 
-**Status:** CONFIRMED by Bishal, 2026-10-27.
+**Status:** CONFIRMED by Bishal, 2026-10-27. Class docblock section CONFIRMED 2026-10-27.
 
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
