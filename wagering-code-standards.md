@@ -3,7 +3,7 @@ title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
   2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07, 2026-10-08, 2026-10-14, 2026-10-15)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
-  R006, R010, R011, R012, R013, R014, R015, R016, R017, R018)
+  R006, R010, R011, R012, R013, R014, R015, R016, R017, R018, R019)
   — his own standards for his codebase. These rules come from human review, not from a tool.
 sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
   there is only ever one copy. If a second copy appears (an older one was recreated by hand at
@@ -973,6 +973,67 @@ before hand-writing a `foreach`; this says the same about the native array funct
 loops too — they just hide it behind a function name. It is **governed by R012**: where a chain
 would walk the data more times than the native calls did, R012 wins and the single-pass method is
 the answer, not a longer chain.
+**Status:** CONFIRMED by Bishal, 2026-10-14.
+
+### R019 — Bind the model in the route; prove you cannot before taking an id
+**Rule:** A controller action takes the model, not its id. `show(SportEvent $sportEvent)`, never
+`show(string $sportEventId)` followed by a lookup. Before you accept a scalar, open the thing that
+does the lookup and say which of the three blockers below applies — "an Action already fetches it"
+is not one of them.
+**Why:** Bishal, on `SportEventController::show()` — *"can't we just route model bind the model
+instead of getting it from the ShowSportEventAction class?"* The same controller already bound on
+the next method down: `getMarkets(SportEvent $sportEvent)`. One class, two shapes, and nothing in
+the code said why. An id plus a lookup also costs the 404 twice over — route binding already
+returns one, and the manual path has to build its own `ModelNotFoundException` to match.
+**The three things that genuinely block it.** Read the repository method the Action calls and check
+for these, in this order:
+```php
+public function findEvent(string $eventId): ?Event
+{
+    return Event::query()
+        ->whereKey($eventId)
+        ->whereHas('sportEvent')      // 1. a surface filter
+        ->with(self::EVENT_RELATIONS) // 2. eager loads
+        ->first();
+}
+```
+1. **A surface or scope filter.** Here a racing event must 404 on the sports surface. That is NOT a
+   blocker — it is usually a sign you are binding the wrong model. Bind the CHILD (`SportEvent`) and
+   the filter comes free: a racing event has no `sport_events` row, so there is nothing to bind and
+   it 404s by construction. Cleaner than `whereHas`, and it is what `getMarkets` already does.
+2. **Eager loads.** `Model::preventLazyLoading()` is on outside production, so a bound-but-unloaded
+   model throws the moment a Resource reaches a relation — in dev and test, not prod, which is the
+   worst way to find out. Binding gives you no loads, so they need a home: a `Route::bind` callback,
+   or the Resource loading them. **Do not** override `resolveRouteBinding()` on the model for this:
+   the model is bound on other routes too, and one screen's loads should not ride along on all of them.
+3. **A key that is not the route key.** The write may need a parent id (`$sportEvent->event_id`)
+   rather than the bound row's own. That is a traversal, not a blocker — the bound model carries it.
+**Wrong / Right:**
+```php
+// Wrong — an id, a lookup, and a hand-rolled 404 that binding would have given free
+public function show(string $sportEventId, ShowSportEventAction $action): JsonResponse
+{
+    $event = ($action)($sportEventId);
+
+    return ApiResponse::success(new SportEventDetailResource($event));
+}
+
+// Right — the child binds, so the wrong-surface 404 needs no `whereHas` at all
+public function show(SportEvent $sportEvent): JsonResponse
+{
+    return ApiResponse::success(new SportEventDetailResource($sportEvent->event));
+}
+```
+**Scope:** Controller actions you are writing or editing. **Does NOT trigger a project-wide sweep** —
+an existing scalar-id action converts when it is touched for another reason, the same way **R001**
+converts an invokable controller. Two actions on one controller disagreeing is the tell worth acting
+on; a consistent older controller can wait. The Action itself usually survives the change with its
+lookup removed, or disappears when the lookup was all it did.
+**Source:** Bishal, session walk 2026-10-14, on `SportEventController::show()` beside its own
+`getMarkets()`.
+**Conflicts with:** nothing, and it sharpens `app/Core/CLAUDE.md`'s *"always bind models, never
+`int $id` + manual `find()`"*. That rule bans the obvious shape; this one covers the shape that
+hides behind an Action, and names what to check before concluding binding is impossible.
 **Status:** CONFIRMED by Bishal, 2026-10-14.
 
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
