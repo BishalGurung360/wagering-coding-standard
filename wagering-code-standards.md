@@ -4,7 +4,8 @@ status: in progress (built 2026-09-15 from live PR-review sessions; extended 202
   2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07, 2026-10-08, 2026-10-14, 2026-10-15,
   2026-10-27)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
-  R006, R010, R011, R012, R013, R014, R015, R016, R017, R018, R019, R020)
+  R006, R010, R011, R012, R013, R014, R015, R016, R017, R018, R019, R020, R021, R022, R023, R024,
+  R025, R026)
   — his own standards for his codebase. These rules come from human review, not from a tool.
 sync: Lives in a private git repo cloned to ~/.claude/docs on every machine, so it travels and
   there is only ever one copy. If a second copy appears (an older one was recreated by hand at
@@ -1141,5 +1142,193 @@ long as well."* 117 of the 235 sports classes had a class docblock over 10 lines
   lines.
 
 **Status:** CONFIRMED by Bishal, 2026-10-27. Class docblock section CONFIRMED 2026-10-27.
+
+<!--
+R021–R026 come from reading every refactor commit Bishal and Surya made between 2026-08-27 and
+2026-10-27 (232 commits), keeping the habits that recur, and Bishal confirming each one.
+-->
+
+### R021 — Delete what nothing calls
+**Rule:** Remove any method, enum case, error code, column, parameter or commented-out "future
+mode" that no production code uses. A method that only tests call counts as unused. When a method
+loses its last caller outside its class, make it private again. Code for a caller that may come
+later arrives in the same change as that caller.
+**Why:** Commit `d71b15927`: *"Removed because nothing on this branch calls them… They come back
+with those callers when ported."* Commit `1cb7f5684`: *"a column with no reader rots."* Unused code
+still looks like a supported path. The next reader keeps it working, tests it and builds on it, and a
+column nobody reads is one nobody notices going wrong.
+**Wrong / Right:**
+```php
+// Wrong — nothing on this branch calls these; they were kept for a later port
+public static function closedSlugs(array $info): array
+public static function withClosures(array $info, array $closedSlugs, CarbonInterface $closedAt): array
+
+// Right — deleted. They come back in the change that adds their caller.
+```
+**Scope:** Code you are writing or editing, and the branch you are on. **Does NOT trigger a
+project-wide sweep.** A repository interface method counts callers in every module, not just its
+own. A test helper under `tests/` is not covered.
+**Source:** 18 refactor commits (Bishal 9, Surya 9), e.g. `d71b15927`, `a36554c86`, `e04da76`,
+`1cb7f5684`. Confirmed by Bishal, 2026-10-27.
+**Conflicts with:** the repo's `coding-standards.md`, which says "a catalogued code with no emitter
+is fine". Commit `3d65077af` removed exactly such codes, and this rule sides with it, so that sentence
+is out of date. It **widens R003**, which covers a guard that cannot fire; this covers whole methods,
+cases and columns.
+**Status:** CONFIRMED by Bishal, 2026-10-27.
+
+### R022 — No pass-through classes
+**Rule:** If a method's whole body is one call to another class, delete it and make that call where
+it was used. This covers an Action whose `__invoke()` only calls one repository method, a repository
+method that re-declares one it already inherits, and a getter that only wraps a property or one
+built-in function. Do not add a layer that has one caller and works nothing out.
+**Why:** Commit `49a9ac71e`: *"The list, create and delete actions only called the repository, so
+the controller calls the repository and the three actions are gone."* Commit `3d65077af`, on a getter
+around `array_keys()`: *"so it hid nothing."* A pass-through costs a file, a constructor argument and
+a name to learn, and gives nothing back.
+**Wrong / Right:**
+```php
+// Wrong — CreateBenefitTargetsAction's whole body is one repository call
+($this->createBenefitTargetsAction)($version, $scope, $targets);
+
+// Right
+$this->benefitTargetRepository->createMany($version, $scope, $targets);
+```
+```php
+// Wrong — the interface re-declares a lookup BaseRepository already gives every repository
+public function findForEvent(string $eventId): ?SportEvent;
+
+// Right — callers use the inherited find()
+```
+**Scope:** Code you are writing or editing. **Does NOT trigger a project-wide sweep.** An Action
+that works something out around the call (a guard, a transaction, an event, a second step) is not a
+pass-through and stays.
+**Source:** 11 refactor commits (Bishal 5, Surya 6), e.g. `49a9ac71e`, `45ccc2e`, `885bc48fd`,
+`ba0aa33a`. Confirmed by Bishal, 2026-10-27.
+**Conflicts with:** nothing. It fits the repo's 2026-10-14 change (`61d9e8ee9`) that dropped "each
+step of a multi-step action is its own Action class".
+**Status:** CONFIRMED by Bishal, 2026-10-27.
+
+### R023 — One owner per rule, inside a module too
+**Rule:** Before writing a label map, an allowed-values list, a set of statuses, a reason string or a
+near-copy of a class, grep for it. If it exists, call it. If you are about to write the second copy,
+move both to one owner in the same change: an enum method, a constant, a `Support` class, a shared
+base class, or one DTO that reads a stored array's keys. **Stop when sharing would need a switch on
+the kind:** two kinds that only look alike stay apart.
+**Why:** Commit `a2afb325e`, on two WebSocket daemons: *"held the same lifecycle twice, kept in step
+only by docblocks pointing at each other. They had already drifted."* Two copies of one rule always
+drift; the only question is when someone notices. Commit `837c45fd` gives the stopping point:
+*"sharing would need a switch."*
+**Wrong / Right:**
+```php
+// Wrong — a set of statuses written out by hand in a query
+->whereIn('status', [BetStatus::ACCEPTED->value, BetStatus::PARTIALLY_ACCEPTED->value])
+
+// Right — the enum owns the set
+->whereIn('status', BetStatus::settleableCases())
+```
+```php
+// Wrong — a stored array's key picked inline, so every reader spells the key again
+$dividendBoostTerms = $bet->reward_terms['dividend_boost'] ?? null;
+
+// Right — one DTO reads the keys
+$dividendBoost = DividendBoostDTO::fromRewardTerms($bet->reward_terms);
+```
+**Scope:** Code you are writing or editing. **Does NOT trigger a project-wide sweep.**
+**Source:** about 23 refactor commits, mostly Surya, e.g. `2566aa060`, `a2afb325e`, `29661643c`,
+`9ad5dc2e`, `837c45fd`. Confirmed by Bishal, 2026-10-27.
+**Conflicts with:** nothing. It **widens** the repo's Record-at-discovery rule, which covers copies
+across modules only, to copies inside one module. It also **widens R002** (derived data belongs on
+the enum) from controllers to queries and validation.
+**Status:** CONFIRMED by Bishal, 2026-10-27.
+
+### R024 — The repository owns eager loads
+**Rule:** An Action, service or controller never calls `->load()`, `->loadMissing()`,
+`setRelation()` or `->fresh([...])` with relations. The repository method loads what its callers
+read, and its name says so (`findForBackofficeResponse`, `lockWithVersionsInGrantOrder`). When a
+related row is already loaded, read it from the relation instead of looking it up again by id.
+**Why:** Commit `5818f9708`: *"so the staff response's eager loads have one owner in the repository."*
+Commit `e8e160750`: *"The second read is now an eager-loaded relation on the first."* A relation list
+spread across actions drifts from what the response reads, and a lookup by id for a row already in
+memory is a query for nothing.
+**Wrong / Right:**
+```php
+// Wrong — the action picks the relations itself
+$acceptedBet = $bet->fresh(['legs.selections.runner', 'legs.selections.selection', 'settlements.walletTransaction']);
+
+// Right — the repository owns them
+$acceptedBet = $this->betRepository->findForBackofficeResponse($bet->id);
+```
+**Scope:** Code you are writing or editing. **Does NOT trigger a project-wide sweep.** A `fresh()`
+with no relations, to re-read a row's own columns, is not an eager load and is not covered.
+**Source:** 9 refactor commits (Surya 7, Bishal 2), e.g. `5818f9708`, `b4bb4974`, `e8e160750`.
+Confirmed by Bishal, 2026-10-27.
+**Conflicts with:** nothing. It **widens** the repo's Repository Pattern rule, which bans a
+controller chaining `->with()`, to every class outside the repository. It pairs with **R011**.
+**Status:** CONFIRMED by Bishal, 2026-10-27.
+
+### R025 — A Resource only maps fields; a display rule lives in a Support label
+**Rule:** A Resource's `toArray()` reads fields and calls the owner of each rule. A rule that only
+decides how a value looks in a response (a price shown as "TBD", the balance after a bet, an event's
+display name) lives in a static `Support/{Thing}Label` class with one method per response key, or in
+the enum's `label()`. Never in an Action and DTO that only a Resource calls, and never resolved inside
+the Resource with `resolve(...Action::class)`. An Action returns data (models or DTOs), never a
+resolved Resource or arrays already in the response's shape; the controller turns data into JSON.
+**Why:** Commit `440c8fc72`: *"The three actions only fed HTTP resources, so they are now static
+label classes in Betting/Support."* Commit `8a9eb542e`: *"The JSON shape is the response's job, so
+it belongs in the HTTP layer."* Actions are for business work. A static label is also easy to share:
+Wallet's transaction list calls the same `BetOddsLabel` as the bet list, so both screens agree.
+**Wrong / Right:**
+```php
+// Wrong — the Resource resolves an Action whose only job is to feed it
+$betPrices = resolve(ResolveBetOddsAction::class)($this->resource);
+'requested_odds' => $betPrices->requestedOdds,
+
+// Right — a static label, one method per response key
+'requested_odds' => BetOddsLabel::requestedOdds($this->resource),
+```
+```php
+// Wrong — inside an Action
+$marketPayloads = SportMarketResource::collection($markets)->resolve();
+
+// Right — the Action returns list<SportMarketGroupMarketsDTO>; the controller shapes it
+return ApiResponse::success(['groups' => SportMarketGroupResource::collection($marketGroups)->resolve()]);
+```
+**Scope:** Code you are writing or editing. **Does NOT trigger a project-wide sweep:** six Resources
+on main still `resolve()` an Action and stay until touched. This rule is about where display rules
+live; it does not decide whether a Resource may read a repository for a figure it shows.
+**Source:** 9 refactor commits (Surya 7, Bishal 2), e.g. `440c8fc72`, `2ee16a153`, `8a9eb542e`,
+`e8e160750`. Confirmed by Bishal, 2026-10-27.
+**Conflicts with:** an earlier working note that a Resource resolves its own Actions (the
+`DepositLimitStateResource` shape). This rule replaces it. It fits **R012**, which already says the
+Resource is the one step that shapes the response.
+**Status:** CONFIRMED by Bishal, 2026-10-27.
+
+### R026 — The FormRequest owns the input
+**Rule:** Reshaping and checking request input happen on the FormRequest. A reshape is a named
+method on the request (`priceBySelectionId()`); a check is a rule, `withValidator`, `distinct` or
+`requiredIf`/`prohibitedIf`. The Action takes the validated input, or that method's result, as it
+is. No DTO whose only job is to copy `validated()`, and no input check inside the Action. `rules()`
+never reads the database: a check that needs it runs after validation as an invokable rule class
+under `Http/Requests/Rules/`, and skips a field that already failed its own rules.
+**Why:** Commit `fbb5e3d52`: *"validated() already drops every key the request has no rule for, so
+the action takes the validated input as is."* Commit `13e1196d3`: the DTOs each *"only turned its
+request's `selections` list into a map, so that job is now a method on the request."* And
+`decisions.md`: *"`rules()` must not read the database. Scramble calls it with no tenant to read
+under."*
+**Wrong / Right:**
+```php
+// Wrong — a DTO whose only job is reshaping the request
+($updateSportEventOddsAction)($sportEvent, UpdateSportEventOddsDTO::fromRequest($request));
+
+// Right — the request owns the reshape
+($updateSportEventOddsAction)($sportEvent, $request->priceBySelectionId());
+```
+**Scope:** Code you are writing or editing. **Does NOT trigger a project-wide sweep.** A DTO that
+carries data into another module or a queued job is not "only copying `validated()`" and stays.
+**Source:** 11 refactor commits (Bishal 9, Surya 2), e.g. `fbb5e3d52`, `13e1196d3`, `272c20b0d`,
+`9eae237`. Confirmed by Bishal, 2026-10-27.
+**Conflicts with:** the repo's `.claude/docs/explanation/api-conventions.md` "Controller Pattern",
+which still shows `PlaceBetDTO::fromRequest`. That doc is out of date under this rule.
+**Status:** CONFIRMED by Bishal, 2026-10-27.
 
 <!-- Rules R003+ are added as Bishal walks files from real review sessions. -->
