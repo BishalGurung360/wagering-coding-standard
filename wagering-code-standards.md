@@ -282,9 +282,10 @@ whose body calls a method that loops is one deep at each site, which is the poin
 matters, not the keyword.
 **Source:** Bishal, session walk 2026-09-25. NOT a senior-review rule — his own standard for his
 codebase, like R003 and R005.
-**Conflicts with:** nothing in the repo's `coding-standards.md`, which sets no nesting limit. It
-reinforces the existing rule that a multi-step action extracts each step as its own Action class.
-**Status:** CONFIRMED by Bishal, 2026-09-25.
+**Conflicts with:** nothing in the repo's `coding-standards.md`, which sets no nesting limit. The
+inner work can go into its own class or a private method: since 2026-10-14 (`61d9e8ee9`) an Action
+may hold private helpers, so it no longer has to become a new Action.
+**Status:** CONFIRMED by Bishal, 2026-09-25. Cross-reference updated 2026-10-27.
 
 ### R007 — A map keyed by something says `GroupedBy`, not `By`
 **Rule:** A variable holding a map whose value is a **list** — many rows bucketed under one key —
@@ -632,12 +633,14 @@ added a loop, and both times it had. Extended to whole flows in the session walk
 hand-rolled loop; this says count its passes first and pick the one-pass method. Where no
 collection method matches the pass count of the loop, R008's own scope clause already says keep the
 loop. It also **serves R006**: a chain can exceed the two-level cap without a single `foreach` in
-sight. Read the across-a-flow half with the repo rule that **a multi-step action extracts each step
-as its own Action class**. Those boundaries are where copy and wrap loops come from: each step hands
-over its result in its own DTO, and the next step loops to unpack it. Both rules stand. Split into
-steps, then choose each hand-over shape so the next step reads it directly, instead of adding a loop
-at the boundary.
+sight. The across-a-flow half was written while the repo still required every step of a multi-step
+action to be its own Action class, and those class boundaries were where copy and wrap loops came
+from: each step handed over its result in its own DTO, and the next step looped to unpack it. That
+rule was dropped on 2026-10-14 (`61d9e8ee9`), so a step can now be a private method that hands its
+result on as it is. Where a step is still its own class, choose the hand-over shape so the next step
+reads it directly, instead of adding a loop at the boundary.
 **Status:** CONFIRMED by Bishal, 2026-10-06. Across-a-flow half CONFIRMED 2026-10-08.
+Cross-reference updated 2026-10-27.
 
 ### R013 — `array_values()` only where the keys are actually wrong
 **Rule:** Reach for `array_values()` (and Collection's `->values()`) only when the keys are genuinely
@@ -797,25 +800,25 @@ public function findEvent(string $eventId): ?Event {}
 `tests/Helpers/` mean sample data, not a sports match. The rule does not reach them, and renaming
 them would be the actual mistake.
 
-**2. A published URL path and route name are a contract.** `/api/v1/sports/fixtures/...` and
-`admin.sports.fixtures.*` are what the dashboard calls and what its generated client is built from.
-Changing them is a coordinated change across two repos with a deprecation window, not a sweep —
-the same line R014 draws around the `slug` JSON key. **But the route PARAMETER is not part of that
-contract:** `/fixtures/{sportEventId}` produces the identical URL to `/fixtures/{fixture}`, because
-the placeholder name is only what Laravel binds the controller argument by. Rename the parameter,
-leave the literal segment.
-**Scope:** Names and prose you are writing or editing. **Does NOT trigger a project-wide rename** —
-`app/` holds roughly 160 uses of the word today, and they stay until their file is being changed
-for another reason. When a whole class is being renamed anyway, take the word with it; when you are
+**2. A published URL path and route name are a contract.** They are what the dashboard calls and
+what its generated client is built from, so changing one is a coordinated change across both repos
+with a deprecation window, not a sweep — the same line R014 draws around the `slug` JSON key. That
+is how the sports URLs moved: `/api/v1/sports/fixtures/{sportEventId}` became
+`/api/v1/sports/events/{...}`, route names included, in one planned change on 2026-10-13
+(`f963bd4be`). **But the route PARAMETER is not part of that contract:** `/events/{sportEventId}`
+produces the identical URL to `/events/{event}`, because the placeholder name is only what Laravel
+binds the controller argument by. Rename the parameter freely.
+**Scope:** Names and prose you are writing or editing. **Does NOT trigger a project-wide rename.**
+`app/` held roughly 160 uses of the word when this rule was written; after the 2026-10-13 rename,
+one is left. When a whole class is being renamed anyway, take the word with it; when you are
 editing two lines in a file full of `fixture`, match the file and leave the sweep for its own
-ticket. A comment that is explaining the mismatch — "the URL still says fixtures" — is allowed to
-say the word.
+ticket. A comment that is explaining a leftover mismatch is allowed to say the word.
 **Source:** Bishal, session walk 2026-10-07, after the `$marketDefinitionSlug` rename surfaced the
 same shape of problem one level up.
 **Conflicts with:** nothing, and it is the domain-word case of **R005** (never reuse a house word
 for a different job) read from the other side: here one job has two words rather than one word
 having two jobs. The URL carve-out matches **R014**'s treatment of published field names.
-**Status:** CONFIRMED by Bishal, 2026-10-07.
+**Status:** CONFIRMED by Bishal, 2026-10-07. URL example and count updated 2026-10-27.
 
 ### R016 — A boolean carries a prefix, and the prefix says which kind it is
 **Rule:** Every boolean — variable, parameter, property, method — starts with a prefix, and the
