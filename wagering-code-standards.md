@@ -2,7 +2,7 @@
 title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
   2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07, 2026-10-08, 2026-10-14, 2026-10-15,
-  2026-10-27)
+  2026-10-27, 2026-10-28)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
   R006, R010, R011, R012, R013, R014, R015, R016, R017, R018, R019, R020, R021, R022, R023, R024,
   R025, R026, R027)
@@ -1088,6 +1088,25 @@ field's description in the published API docs. Keep one short sentence about wha
 to the client, and drop the story of how it works inside. Deleting it outright removes API
 documentation.
 
+Keep that method's docblock to `@return array<string, mixed>`, never a full `array{…}` shape. When
+Scramble finds a shape, it can use it in place of reading the code, and then every `//` field
+description in the method is dropped from the API docs. The shape is also a second copy of the code.
+Keep the one line, though: PHPStan level 8 fails an `array` return type that does not say what it
+holds.
+```php
+// Wrong — the API docs show this shape and lose every `//` description in the method
+/**
+ * @return array{id: string, name: string, resolved_at: string|null}
+ */
+public function toArray(Request $request): array
+
+// Right
+/**
+ * @return array<string, mixed>
+ */
+public function toArray(Request $request): array
+```
+
 **Class docblocks.** A class docblock opens with one sentence saying what the class does, then holds
 only the rules a reader needs that the code cannot show. Aim for 10 lines or fewer. Going over is the
 sign that something belongs somewhere else. The "never goes in" list applies here too, plus:
@@ -1154,6 +1173,9 @@ one covered for the vague variable name `$market`. NOT a senior-review rule — 
 his codebase. Class docblock section: same session — *"We can't have the class doc blocks being too
 long as well."* 117 of the 235 sports classes had a class docblock over 10 lines; the longest,
 `ResolveLevelScoreOutcomeAction`, ran 49, much of it repeating Betting's `docs/sports-settlement.md`.
+`toArray()` docblock: Bishal, session walk 2026-10-28, on `SportEventDetailResource`. Its 24-line
+shape hid all 11 field descriptions from the API docs, and PHPStan passed without it. Applied to the
+11 sports Resources the same day.
 **Conflicts with:** nothing.
 - The "reason comment at the site" exceptions in the repo's `coding-standards.md` are exactly the
   kind of comment this rule keeps.
@@ -1163,6 +1185,7 @@ long as well."* 117 of the 235 sports classes had a class docblock over 10 lines
   lines.
 
 **Status:** CONFIRMED by Bishal, 2026-10-27. Class docblock section CONFIRMED 2026-10-27.
+`toArray()` docblock CONFIRMED 2026-10-28.
 
 <!--
 R021–R026 come from reading every refactor commit Bishal and Surya made between 2026-08-27 and
