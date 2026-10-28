@@ -1352,8 +1352,25 @@ Resource is the one step that shapes the response.
 method on the request (`priceBySelectionId()`); a check is a rule, `withValidator`, `distinct` or
 `requiredIf`/`prohibitedIf`. The Action takes the validated input, or that method's result, as it
 is. No DTO whose only job is to copy `validated()`, and no input check inside the Action. `rules()`
-never reads the database: a check that needs it runs after validation as an invokable rule class
-under `Http/Requests/Rules/`, and skips a field that already failed its own rules.
+never reads the database itself. A check that needs the database goes in one of two places:
+- **A check on one field, with its error on that field:** a `ValidationRule` class in that field's
+  rules, in the module's `Rules/` folder. It reads the database in `validate()`, never in its
+  constructor. Put `nullable` and `bail` on the field, so Laravel skips the check for a null value
+  and for a value that already failed. The class does not repeat those guards.
+- **A check across several fields or a whole list, or one that writes its error on another
+  field:** an invokable rule class under `Http/Requests/Rules/`, returned from the request's
+  `after()`. It runs after validation and skips a field that already failed its own rules.
+
+Scramble calls `rules()` on a new request with no route. So a field rule that needs the bound
+model takes it as nullable and skips when it is missing.
+
+A check that only reads another field's value, with no database, can still be a field rule: the
+request passes that value in through the constructor, since `rules()` may read raw input, just not
+the database. Use `after()` instead when the check must wait for other fields to pass first, has no
+field to sit on (a route parameter), or must run when its field is null. A uniqueness check inside
+a list is the built-in `distinct` rule, not a class. A check with no database read that fits in a
+few lines and has one caller stays a closure in that field's rules, not a class: a class is for
+logic worth naming or reusing, or a check that reads the database.
 **Why:** Commit `fbb5e3d52`: *"validated() already drops every key the request has no rule for, so
 the action takes the validated input as is."* Commit `13e1196d3`: the DTOs each *"only turned its
 request's `selections` list into a map, so that job is now a method on the request."* And
@@ -1367,13 +1384,36 @@ under."*
 // Right — the request owns the reshape
 ($updateSportEventOddsAction)($sportEvent, $request->priceBySelectionId());
 ```
+```php
+// Wrong — a one-field check in after(), with its own null and already-failed guards
+public function after(EventRepositoryInterface $eventRepository): array
+{
+    return [new OnlyOutrightsHaveFullyPaidWinners($sportEvent, $eventRepository)];
+}
+
+// Right — on the field it checks; nullable and bail do the guarding
+'num_fully_paid_winners' => [
+    'sometimes', 'nullable', 'bail', 'integer', 'min:1', 'max:3',
+    new OnlyOutrightsHaveFullyPaidWinnersRule($sportEvent instanceof SportEvent ? $sportEvent : null),
+],
+```
 **Scope:** Code you are writing or editing. **Does NOT trigger a project-wide sweep.** A DTO that
 carries data into another module or a queued job is not "only copying `validated()`" and stays.
 **Source:** 11 refactor commits (Bishal 9, Surya 2), e.g. `fbb5e3d52`, `13e1196d3`, `272c20b0d`,
-`9eae237`. Confirmed by Bishal, 2026-10-27.
+`9eae237`. Confirmed by Bishal, 2026-10-27. The one-field split: Bishal, 2026-10-28, moving
+`UpdateSportEventRequest`'s outright-only check out of `after()` onto its field. Rewards' target
+checks stay in `after()` for the reasons `decisions.md` gives: they read the whole list once, and
+one writes its error on `minimum_runner_count`. Field rules that read another field's value: Bishal,
+2026-10-28, on the sports requests' last `withValidator` checks (settle, client event list, price
+blending), which became field rules or `distinct`. The three that read the database stayed in
+`after()`, each for one of the reasons above. The closure line: Bishal, same day, folding the
+dead-heat and one-page-list checks back into their requests: *"These two seem to have very small
+logic inside them. I think we are better off putting this inside the request class."*
 **Conflicts with:** the repo's `.claude/docs/explanation/api-conventions.md` "Controller Pattern",
 which still shows `PlaceBetDTO::fromRequest`. That doc is out of date under this rule.
-**Status:** CONFIRMED by Bishal, 2026-10-27.
+**Status:** CONFIRMED by Bishal, 2026-10-27. One-field `ValidationRule` split CONFIRMED 2026-10-28.
+Field rules reading another field's value CONFIRMED 2026-10-28. Small one-caller checks as
+closures CONFIRMED 2026-10-28.
 
 ### R027 — An Action that takes four or more parameters takes a DTO instead
 **Rule:** When an Action's `__invoke()` would take four or more parameters, put the values into one
