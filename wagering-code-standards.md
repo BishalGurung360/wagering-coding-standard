@@ -460,15 +460,20 @@ applies to declarations you write or edit. It does NOT cover variables holding *
 and the plain word are the same and the suffix adds nothing. **The exception is a DTO, which keeps
 its suffix (above).** Existing DTO variables without it (`$sportLegContext`, `$cell`) change when
 their file is touched for another reason. Where a class genuinely appears twice in one constructor,
-the role goes in FRONT of the class name rather than replacing part of it.
+the role goes in FRONT of the class name rather than replacing part of it. **A role in front is also
+fine when it says which one, even if the class appears only once:** the Popular card's
+`SportMarketGroupDTO` is `$popularSportMarketGroupDTO`. The role is added to the full class name,
+never swapped in for part of it (`$popularMarketGroup` drops the class and the suffix).
 **Source:** Bishal, session walk 2026-09-30, on `BuildSportEventMarketsAction`'s `$oddsRepository`.
 DTO section: Bishal, 2026-10-27, on `$sportMarketsIngestionContextDTO`: *"we suffix it with the
-"DTO" text. This is correct."*
+"DTO" text. This is correct."* Role prefix on a single instance: Bishal, 2026-10-31, choosing
+`$popularSportMarketGroupDTO` for `ResolvePopularMarketGroupAction`'s result.
 **Conflicts with:** the repo's `coding-standards.md`, which says instances "carry the full class
 name in camelCase incl. role suffix" and then gives `$depositRepository` as an example. That is
 only correct when the class is `DepositRepository`; this rule is the precise form and the repo doc
 should be updated to match.
-**Status:** CONFIRMED by Bishal, 2026-09-30. DTO section CONFIRMED 2026-10-27.
+**Status:** CONFIRMED by Bishal, 2026-09-30. DTO section CONFIRMED 2026-10-27. Role prefix on a
+single instance CONFIRMED 2026-10-31.
 
 ### R011 — Read through the model, never `DB::table()`
 **Rule:** A query goes through its Eloquent model and the relations that model declares. Do not
@@ -534,6 +539,12 @@ ones in every other class the data passes through.
 
 **Fewer loops is about reading first, speed second.** "It only costs 0.7 ms" is never a reason to
 keep a loop.
+
+**Do not measure performance to decide.** No timings, no `EXPLAIN ANALYZE` and no benchmark
+script when you weigh a change like this. On a read of a few hundred rows the numbers are too small
+and too noisy to decide anything, and they answer a question nobody asked. Count instead: the
+loops, the passes, and the rows the code fetches only to throw away, de-duplicate or sort in PHP.
+The version with fewer of those is the better one. It needs no timing to prove it.
 **Why:** Bishal's words: *"we are always trying to keep the for loops and nested for loops as
 minimal as possible."* And later, when Claude defended two loops because they were cheap: *"It's not
 just about performance. It's about having fewer loops in our logic so that it is more
@@ -634,6 +645,8 @@ return new SportSharedHoldSetsDTO($selectionsGroupedBySetKey, $holdBySetKey);
 ```
 **Push the drop into the query, not into another pass.** A `filter()` whose only job is to discard
 rows is a whole extra walk; `whereHas()` / `where()` does it in SQL and the chain loses a link.
+The same goes for removing duplicates and sorting: `distinct()` and `orderBy()` do it before the
+rows reach PHP, so PHP fetches fewer rows and loses a pass.
 **Scope:** Code you are writing or editing, and the flow it belongs to. **Does NOT trigger a
 project-wide sweep.** `mapToDictionary` is public and stable but is not in Laravel's Collections
 docs the way `mapToGroups` is, so say in a comment why it was chosen. A chain whose links each do
@@ -646,7 +659,12 @@ why. For example, a set's hold must be complete before any of its results can be
 **Source:** Bishal, session walk 2026-10-06, on
 `BookmakerSelectionOddsRepository::getForEventGroupedBySelection()` — he asked twice whether a link
 added a loop, and both times it had. Extended to whole flows in the session walk 2026-10-08, on
-`CalculateSportEventLiabilityAction` and the two actions and the Resource it feeds.
+`CalculateSportEventLiabilityAction` and the two actions and the Resource it feeds. "Do not measure
+performance": Bishal, 2026-10-28, after Claude timed `GetPointsGroupedByMarketDefinitionAction`
+(5–37 ms, with `EXPLAIN` plans) and recommended leaving it. His words: *"don't measure performance.
+It is very difficult to measure performance in such scenarios. Prioritize reducing the number of
+loops."* Moving the sign, the duplicates, the sort and the id filter into the query then removed
+four steps from the action and left one pass.
 **Conflicts with:** nothing, and it **narrows R008**. R008 says prefer the collection method over a
 hand-rolled loop; this says count its passes first and pick the one-pass method. Where no
 collection method matches the pass count of the loop, R008's own scope clause already says keep the
@@ -658,7 +676,7 @@ rule was dropped on 2026-10-14 (`61d9e8ee9`), so a step can now be a private met
 result on as it is. Where a step is still its own class, choose the hand-over shape so the next step
 reads it directly, instead of adding a loop at the boundary.
 **Status:** CONFIRMED by Bishal, 2026-10-06. Across-a-flow half CONFIRMED 2026-10-08.
-Cross-reference updated 2026-10-27.
+Cross-reference updated 2026-10-27. "Do not measure performance" CONFIRMED 2026-10-28.
 
 ### R013 — `array_values()` only where the keys are actually wrong
 **Rule:** Reach for `array_values()` (and Collection's `->values()`) only when the keys are genuinely
