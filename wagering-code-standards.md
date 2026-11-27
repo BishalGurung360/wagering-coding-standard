@@ -2,7 +2,7 @@
 title: Wagering Platform — Review Standards
 status: in progress (built 2026-09-15 from live PR-review sessions; extended 2026-09-17, 2026-09-23,
   2026-09-24, 2026-09-25, 2026-09-30, 2026-10-06, 2026-10-07, 2026-10-08, 2026-10-14, 2026-10-15,
-  2026-10-27, 2026-10-28)
+  2026-10-27, 2026-10-28, 2026-11-24)
 authority: Bishal's senior reviewer, except where a rule's Source names Bishal himself (R003, R005,
   R006, R010, R011, R012, R013, R014, R015, R016, R017, R018, R019, R020, R021, R022, R023, R024,
   R025, R026, R027)
@@ -1376,8 +1376,12 @@ never reads the database itself. A check that needs the database goes in one of 
   constructor. Put `nullable` and `bail` on the field, so Laravel skips the check for a null value
   and for a value that already failed. The class does not repeat those guards.
 - **A check across several fields or a whole list, or one that writes its error on another
-  field:** an invokable rule class under `Http/Requests/Rules/`, returned from the request's
+  field:** an invokable rule class in the same `Rules/` folder, returned from the request's
   `after()`. It runs after validation and skips a field that already failed its own rules.
+
+**Both kinds live in the module's one `Rules/` folder**, grouped by area (`Rules/Sports/`); the
+class's shape says which kind it is. Rewards' `Http/Requests/Rules/` is the older layout and stays
+until it is edited for another reason.
 
 Scramble calls `rules()` on a new request with no route. So a field rule that needs the bound
 model takes it as nullable and skips when it is missing.
@@ -1426,12 +1430,14 @@ one writes its error on `minimum_runner_count`. Field rules that read another fi
 blending), which became field rules or `distinct`. The three that read the database stayed in
 `after()`, each for one of the reasons above. The closure line: Bishal, same day, folding the
 dead-heat and one-page-list checks back into their requests: *"These two seem to have very small
-logic inside them. I think we are better off putting this inside the request class."*
+logic inside them. I think we are better off putting this inside the request class."* One `Rules/`
+folder: Bishal, 2026-11-24, on Catalog's sports checks split across `Rules/Sports/` and
+`Http/Requests/Rules/Sports/`: *"Its confusing that there are two Rules folder."*
 **Conflicts with:** the repo's `.claude/docs/explanation/api-conventions.md` "Controller Pattern",
 which still shows `PlaceBetDTO::fromRequest`. That doc is out of date under this rule.
 **Status:** CONFIRMED by Bishal, 2026-10-27. One-field `ValidationRule` split CONFIRMED 2026-10-28.
 Field rules reading another field's value CONFIRMED 2026-10-28. Small one-caller checks as
-closures CONFIRMED 2026-10-28.
+closures CONFIRMED 2026-10-28. One `Rules/` folder for both kinds CONFIRMED 2026-11-24.
 
 ### R027 — An Action that takes four or more parameters takes a DTO instead
 **Rule:** When an Action's `__invoke()` would take four or more parameters, put the values into one
